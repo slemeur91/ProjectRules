@@ -1,0 +1,21 @@
+line-length = 120
+
+[lint]
+select = [
+    "E",    # pycodestyle errors
+    "F",    # pyflakes
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "C90",  # mccabe complexity
+    "BLE",  # blind except: each "except Exception" says why (noqa)
+    "I",    # import order
+    "RUF100",  # noqa without effect
+]
+
+[lint.mccabe]
+# New code stays below this. The few older functions above it carry a
+# "noqa: C901" with their current value; CI also caps them (see ci.yml).
+max-complexity = 15
+
+[lint.per-file-ignores]
+"tests/*" = ["E501"]

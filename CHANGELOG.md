@@ -1,0 +1,97 @@
+# Changelog
+
+## 0.1.0 (en cours)
+
+- Nouveau nom : « Project Rules », domaine `project_rules` (dossier
+  `custom_components/project_rules/`, services `project_rules.*`, exports dans
+  `<config>/project_rules/`). Au premier démarrage, la configuration et le
+  journal de l'ancien domaine `rules` sont repris s'ils existent. Dépôt et
+  liens GitHub : `slemeur91/ProjectRules` ; fichier exporté par le panneau :
+  `project_rules_backup.json`.
+- Nouveau projet à partir du moteur de règles de CoverAutomatic 2.4.1, sans
+  les fonctions propres aux volets.
+- Projets indépendants, chacun avec ses scénarios (un seul actif) et ses
+  règles. Une entité ne peut être utilisée que dans un seul projet.
+- Un appareil par projet dans Home Assistant : choix du scénario et
+  interrupteur.
+- Panneau : choix, création, renommage et suppression des projets, règles
+  filtrées par projet, scénario et cible.
+- Les règles de sécurité sont évaluées dans tous les scénarios de leur projet.
+- Plus aucun scénario créé automatiquement à l'installation.
+- Actions dans chaque règle (entités, service, données), comme dans Local
+  Agenda : services natifs limités à leurs entités, envoyés une fois quand la
+  règle commence à l'emporter. Attente des
+  cibles indisponibles et 2 nouveaux essais en cas d'erreur.
+- Bouton « Exécuter maintenant ».
+- Les cibles sont les entités des actions : plus de liste de cibles par projet
+  ni d'onglet Cibles. Les anciennes configurations sont converties sans
+  rien envoyer au premier calcul.
+- Recalcul après 1 seconde au plus au lieu de 10. Les interrupteurs et les
+  changements de scénario sont pris en compte tout de suite.
+- Dans une règle, les conditions sont placées avant les actions.
+- Journal : filtre et colonne « Projet », à la place du filtre par cible.
+- Choix automatique du scénario par projet : lignes ordonnées « Si
+  conditions → scénario », scénario par défaut, mode Manuel/Automatique. Un
+  choix à la main reste actif jusqu'au prochain changement automatique.
+- Notifications : nouveaux types de canaux, « Vocal : enceinte »
+  (`tts.speak`, sur une ou plusieurs enceintes), « Vocal : satellite Assist »
+  (`assist_satellite.announce`) et « Autre service » (n'importe quel service,
+  avec les textes `{title}` et `{message}`). Données supplémentaires en YAML
+  pour tous les types. Le formulaire liste les services et les entités
+  disponibles, et signale un canal dont la cible n'existe plus.
+- Notifications : bouton « Tester » sur chaque canal, qui envoie un message
+  d'essai et affiche le résultat.
+- Notifications : une entité absente ou indisponible est inscrite en échec au
+  journal (Home Assistant l'ignore sans erreur).
+- Paramètres : passer d'un canal à un autre avec le crayon n'y recopie plus le
+  contenu du formulaire ouvert.
+- Notifications : canaux définis dans les paramètres (service notify, entité
+  notify, script), envoyés au début et/ou à la fin d'une règle et à chaque
+  changement de scénario. Chaque envoi est inscrit au journal.
+- Actions : une valeur peut être un modèle (`{{ states('input_number.x') }}`),
+  calculé à l'envoi ; la commande est renvoyée quand sa valeur change.
+- Onglet Projets : planning sur 24 h des règles qui ont des plages
+  horaires, en haut de chaque carte, avec l'heure actuelle sur le scénario
+  actif.
+- Vérification de l'état après l'envoi : une commande perdue est renvoyée
+  (2 fois au plus) ; un changement manuel met la cible en pause (durée,
+  changement de règle, ou le premier des deux), avec bouton « Reprendre ».
+  Réglages dans Paramètres › Automatisation, mode propre à chaque projet
+  possible.
+- Par projet dans Home Assistant : capteur « Cibles en pause » (nombre, et
+  liste en attribut) et bouton « Reprendre ».
+- Panneau : les projets sont affichés les uns sous les autres, dépliables ;
+  un seul est déplié à la fois (le premier à l'ouverture). Dans l'onglet
+  Projets (ex-Scénarios), le choix du scénario vient en premier, replié. Chaque règle
+  (ligne et éditeur), chaque projet et chaque carte sont encadrés comme les
+  scénarios.
+- Les conditions horaires (heures, lever, coucher, aube, crépuscule, avec
+  leur décalage), la fin des durées de stabilité et le changement de jour
+  sont appliqués à l'instant exact, et non plus jusqu'à 60 s plus tard.
+- Les durées de stabilité en cours ne repartent plus de zéro après un
+  redémarrage (temps d'arrêt compris) ; une entité pas encore chargée au
+  démarrage ne les remet pas à zéro.
+- Renommer une règle ne remet plus ses durées de stabilité à zéro.
+- Lint : imports triés, « except Exception » justifiés et « noqa » inutiles
+  contrôlés (BLE, I, RUF100).
+- Panneau : une liste déroulante ouverte (filtres, choix dans une règle…) ne
+  se referme plus toute seule quand les règles sont recalculées ; l'onglet
+  est mis à jour une fois le champ quitté.
+- Actions : les champs numériques du formulaire (température, valeur,
+  position, luminosité) acceptent aussi un modèle `{{ … }}`, au lieu de
+  passer en YAML. Virgule acceptée comme séparateur décimal ; une valeur hors
+  limites ou qui n'est pas un nombre est signalée et bloque l'enregistrement.
+- Champs entité des actions (valeur lue dans une entité) et des conditions
+  (« L'état est », « Valeur numérique »…) : le nom de l'entité et son état
+  actuel s'affichent sous le champ, mis à jour pendant la saisie et quand
+  l'état change ; « Entité introuvable » sinon.
+- Formulaire de `climate.set_temperature` : champ « Mode » facultatif
+  (« Inchangé » par défaut), pour régler température et mode sans passer en
+  YAML.
+- Champs numériques des actions : on peut saisir simplement une entité
+  (`input_number.consigne`) au lieu de `{{ states('input_number.consigne') }}` ;
+  les entités numériques sont proposées, une entité inconnue est signalée.
+- Éditeur de règle : bouton « Annuler » (abandonne les modifications, avec
+  confirmation, et referme la règle) ; « Exécuter maintenant » passe à gauche,
+  à l'écart. La flèche des suggestions d'entités est masquée.
+- Documentation : wiki (dossier `wiki/`) tiré du README, une page par sujet, avec des captures d'écran du panneau (`wiki/images/`), dont une partie est copiée dans `images/` pour le README.

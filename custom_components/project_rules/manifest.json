@@ -1,0 +1,24 @@
+{
+  "domain": "project_rules",
+  "name": "Project Rules",
+  "after_dependencies": [
+    "logbook"
+  ],
+  "codeowners": [
+    "@slemeur91"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "sun",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/slemeur91/ProjectRules",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/slemeur91/ProjectRules/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

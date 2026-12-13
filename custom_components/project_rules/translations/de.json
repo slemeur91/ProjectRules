@@ -1,0 +1,117 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Project Rules",
+        "description": "Project Rules Integration hinzufügen. Konfiguration erfolgt im Project Rules Panel (Seitenleiste) nach der Einrichtung."
+      }
+    },
+    "abort": {
+      "already_configured": "Project Rules ist bereits konfiguriert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Project Rules Konfiguration",
+        "description": "Verwende das Project Rules Panel in der Seitenleiste, um die Integration zu konfigurieren."
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "master_enabled": {
+        "name": "Project Rules"
+      },
+      "project_enabled": {
+        "name": "Automatik"
+      }
+    },
+    "select": {
+      "scenario": {
+        "name": "Szenario"
+      }
+    },
+    "binary_sensor": {
+      "safety_rearm": {
+        "name": "Sicherheit: Zurücksetzen nötig"
+      }
+    },
+    "button": {
+      "rearm_all": {
+        "name": "Alle zurücksetzen"
+      },
+      "resume": {
+        "name": "Fortsetzen"
+      }
+    },
+    "sensor": {
+      "paused_targets": {
+        "name": "Pausierte Ziele"
+      }
+    }
+  },
+  "services": {
+    "rearm": {
+      "name": "Zurücksetzen",
+      "description": "Gibt Ziele frei, die von einer Sicherheitsregel mit manueller Freigabe gehalten werden. Wird verweigert, solange die Sicherheitsregel noch zutrifft.",
+      "fields": {
+        "target_id": {
+          "name": "Ziele",
+          "description": "Freizugebende Ziele. Leer: alle gehaltenen Ziele."
+        }
+      }
+    },
+    "set_scenario": {
+      "name": "Szenario setzen",
+      "description": "Ändert das aktive Szenario eines Projekts.",
+      "fields": {
+        "scenario": {
+          "name": "Szenario",
+          "description": "Name oder ID des zu aktivierenden Szenarios."
+        },
+        "project": {
+          "name": "Projekt",
+          "description": "Name oder ID des Projekts. Erforderlich, wenn mehrere Projekte ein Szenario mit diesem Namen haben."
+        }
+      }
+    },
+    "export_config": {
+      "name": "Konfiguration exportieren",
+      "description": "Exportiert die aktuelle Konfiguration in eine YAML-Datei.",
+      "fields": {
+        "path": {
+          "name": "Dateipfad",
+          "description": "Speicherort der Datei. Muss eine YAML-Datei (.yaml/.yml) im Ordner rules unterhalb des Home-Assistant-Konfigurationsverzeichnisses sein; relative Pfade werden dort aufgelöst."
+        }
+      }
+    },
+    "import_config": {
+      "name": "Konfiguration importieren",
+      "description": "Importiert die Konfiguration aus einer YAML-Datei.",
+      "fields": {
+        "path": {
+          "name": "Dateipfad",
+          "description": "Pfad zur zu importierenden Konfigurationsdatei."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "admin_required": {
+      "message": "Für diesen Dienst sind Administratorrechte erforderlich."
+    },
+    "scenario_not_found": {
+      "message": "Szenario „{scenario}“ nicht gefunden."
+    },
+    "scenario_ambiguous": {
+      "message": "Mehrere Projekte haben ein Szenario „{scenario}“: Projekt angeben."
+    },
+    "project_not_found": {
+      "message": "Projekt „{project}“ nicht gefunden."
+    },
+    "starting": {
+      "message": "Start läuft: Befehle werden erst 2 Minuten nach dem Start gesendet. Später erneut versuchen."
+    }
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Project Rules",
+        "description": "Ajouter l'intégration Project Rules. Configurez l'ensemble des réglages dans le panneau Project Rules (barre latérale) après l'installation."
+      }
+    },
+    "abort": {
+      "already_configured": "Project Rules est déjà configuré."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configuration de Project Rules",
+        "description": "Utilisez le panneau Project Rules dans la barre latérale pour configurer l'intégration. Accédez à l'entrée Project Rules dans le menu de la barre latérale."
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "master_enabled": {
+        "name": "Project Rules"
+      },
+      "project_enabled": {
+        "name": "Automatisation"
+      }
+    },
+    "select": {
+      "scenario": {
+        "name": "Scénario"
+      }
+    },
+    "binary_sensor": {
+      "safety_rearm": {
+        "name": "Sécurité à réarmer"
+      }
+    },
+    "button": {
+      "rearm_all": {
+        "name": "Tout réarmer"
+      },
+      "resume": {
+        "name": "Reprendre"
+      }
+    },
+    "sensor": {
+      "paused_targets": {
+        "name": "Cibles en pause"
+      }
+    }
+  },
+  "services": {
+    "rearm": {
+      "name": "Réarmer",
+      "description": "Réarme les cibles maintenues par une règle de sécurité à réarmement manuel. Refusé pour une cible tant que sa règle de sécurité est encore vérifiée.",
+      "fields": {
+        "target_id": {
+          "name": "Cibles",
+          "description": "Cibles à réarmer. Vide : toutes les cibles maintenues."
+        }
+      }
+    },
+    "set_scenario": {
+      "name": "Choisir le scénario",
+      "description": "Change le scénario actif d'un projet.",
+      "fields": {
+        "scenario": {
+          "name": "Scénario",
+          "description": "Nom ou identifiant du scénario à activer."
+        },
+        "project": {
+          "name": "Projet",
+          "description": "Nom ou identifiant du projet. Nécessaire si plusieurs projets ont un scénario de ce nom."
+        }
+      }
+    },
+    "export_config": {
+      "name": "Exporter la configuration",
+      "description": "Exporte la configuration actuelle dans un fichier YAML.",
+      "fields": {
+        "path": {
+          "name": "Chemin du fichier",
+          "description": "Emplacement du fichier. Il doit s'agir d'un fichier YAML (.yaml/.yml) dans le dossier rules du répertoire de configuration de Home Assistant ; les chemins relatifs y sont résolus."
+        }
+      }
+    },
+    "import_config": {
+      "name": "Importer la configuration",
+      "description": "Importe la configuration depuis un fichier YAML.",
+      "fields": {
+        "path": {
+          "name": "Chemin du fichier",
+          "description": "Chemin du fichier de configuration à importer."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "admin_required": {
+      "message": "Ce service nécessite les droits administrateur."
+    },
+    "scenario_not_found": {
+      "message": "Scénario « {scenario} » introuvable."
+    },
+    "scenario_ambiguous": {
+      "message": "Plusieurs projets ont un scénario « {scenario} » : précisez le projet."
+    },
+    "project_not_found": {
+      "message": "Projet « {project} » introuvable."
+    },
+    "starting": {
+      "message": "Démarrage en cours : les commandes ne sont envoyées que 2 minutes après le démarrage. Réessayez plus tard."
+    }
+  }
+}

@@ -1,0 +1,34 @@
+rearm:
+  fields:
+    target_id:
+      required: false
+      selector:
+        text:
+          multiple: true
+
+set_scenario:
+  fields:
+    scenario:
+      required: true
+      example: "Absence"
+      selector:
+        text:
+    project:
+      required: false
+      example: "Éclairage"
+      selector:
+        text:
+
+export_config:
+  fields:
+    path:
+      default: /config/project_rules/project_rules_backup.yaml
+      selector:
+        text:
+
+import_config:
+  fields:
+    path:
+      required: true
+      selector:
+        text:

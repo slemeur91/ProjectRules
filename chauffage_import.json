@@ -1,0 +1,1363 @@
+{
+  "enabled": true,
+  "notification_channels": [
+    {
+      "id": "mail",
+      "name": "Mail",
+      "kind": "script",
+      "target": "script.notification_mail",
+      "title_var": "message_type",
+      "message_var": "message_corp"
+    }
+  ],
+  "outdoor_temp_sensor": null,
+  "weather_entity": null,
+  "workday_sensor": null,
+  "threshold_hysteresis": 0.5,
+  "logbook_enabled": true,
+  "update_check_enabled": true,
+  "verify_enabled": true,
+  "verify_delay": 60,
+  "manual_pause_mode": "first",
+  "manual_pause_minutes": 60,
+  "pause_resume_on_match": true,
+  "projects": {
+    "chauffage_rdc": {
+      "id": "chauffage_rdc",
+      "name": "Chauffage RDC",
+      "icon": "mdi:radiator",
+      "enabled": true,
+      "active_scenario_id": "rdc_teletravail",
+      "scenario_mode": "auto",
+      "default_scenario_id": null,
+      "notify": null,
+      "scenario_selection": [
+        {
+          "scenario_id": "rdc_teletravail",
+          "condition_operator": "and",
+          "group_operators": [
+            "and"
+          ],
+          "conditions": [
+            {
+              "type": "state_is",
+              "group": 0,
+              "negate": false,
+              "params": {
+                "entity_id": "input_select.chauffage_action",
+                "state": "TéléTravail"
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "rdc_travail",
+          "condition_operator": "and",
+          "group_operators": [
+            "and"
+          ],
+          "conditions": [
+            {
+              "type": "state_is",
+              "group": 0,
+              "negate": false,
+              "params": {
+                "entity_id": "input_select.chauffage_action",
+                "state": "Travail"
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "rdc_repos",
+          "condition_operator": "and",
+          "group_operators": [
+            "and"
+          ],
+          "conditions": [
+            {
+              "type": "state_is",
+              "group": 0,
+              "negate": false,
+              "params": {
+                "entity_id": "input_select.chauffage_action",
+                "state": "Repos"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "chauffage_etage": {
+      "id": "chauffage_etage",
+      "name": "Chauffage Etage",
+      "icon": "mdi:radiator",
+      "enabled": true,
+      "active_scenario_id": "etage_teletravail",
+      "scenario_mode": "auto",
+      "default_scenario_id": null,
+      "notify": null,
+      "scenario_selection": [
+        {
+          "scenario_id": "etage_teletravail",
+          "condition_operator": "and",
+          "group_operators": [
+            "and"
+          ],
+          "conditions": [
+            {
+              "type": "state_is",
+              "group": 0,
+              "negate": false,
+              "params": {
+                "entity_id": "input_select.chauffage_action",
+                "state": "TéléTravail"
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "etage_travail",
+          "condition_operator": "and",
+          "group_operators": [
+            "and"
+          ],
+          "conditions": [
+            {
+              "type": "state_is",
+              "group": 0,
+              "negate": false,
+              "params": {
+                "entity_id": "input_select.chauffage_action",
+                "state": "Travail"
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "etage_repos",
+          "condition_operator": "and",
+          "group_operators": [
+            "and"
+          ],
+          "conditions": [
+            {
+              "type": "state_is",
+              "group": 0,
+              "negate": false,
+              "params": {
+                "entity_id": "input_select.chauffage_action",
+                "state": "Repos"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "scenarios": {
+    "rdc_teletravail": {
+      "id": "rdc_teletravail",
+      "name": "TéléTravail",
+      "project_id": "chauffage_rdc",
+      "icon": "mdi:home-account",
+      "rules_disabled": []
+    },
+    "rdc_travail": {
+      "id": "rdc_travail",
+      "name": "Travail",
+      "project_id": "chauffage_rdc",
+      "icon": "mdi:briefcase",
+      "rules_disabled": []
+    },
+    "rdc_repos": {
+      "id": "rdc_repos",
+      "name": "Repos",
+      "project_id": "chauffage_rdc",
+      "icon": "mdi:sofa",
+      "rules_disabled": []
+    },
+    "etage_teletravail": {
+      "id": "etage_teletravail",
+      "name": "TéléTravail",
+      "project_id": "chauffage_etage",
+      "icon": "mdi:home-account",
+      "rules_disabled": []
+    },
+    "etage_travail": {
+      "id": "etage_travail",
+      "name": "Travail",
+      "project_id": "chauffage_etage",
+      "icon": "mdi:briefcase",
+      "rules_disabled": []
+    },
+    "etage_repos": {
+      "id": "etage_repos",
+      "name": "Repos",
+      "project_id": "chauffage_etage",
+      "icon": "mdi:sofa",
+      "rules_disabled": []
+    }
+  },
+  "rules": {
+    "rdc_contacteur_off": {
+      "notify": null,
+      "id": "rdc_contacteur_off",
+      "name": "Contacteur chaudière OFF (HorsGel global)",
+      "project_id": "chauffage_rdc",
+      "enabled": true,
+      "priority": 100,
+      "condition_operator": "and",
+      "group_operators": [
+        "and"
+      ],
+      "conditions": [
+        {
+          "type": "state_is",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "entity_id": "input_boolean.chauffage_horsgel",
+            "state": "on"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "rdc_teletravail",
+        "rdc_travail",
+        "rdc_repos"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "switch.turn_off",
+          "entity_ids": [
+            "switch.contacteur_de_la_chaudiere"
+          ],
+          "data": {}
+        }
+      ],
+      "hold_ids": []
+    },
+    "rdc_contacteur_on": {
+      "notify": null,
+      "id": "rdc_contacteur_on",
+      "name": "Contacteur chaudière ON",
+      "project_id": "chauffage_rdc",
+      "enabled": true,
+      "priority": 10,
+      "condition_operator": "and",
+      "group_operators": [
+        "and"
+      ],
+      "conditions": [
+        {
+          "type": "state_is",
+          "group": 0,
+          "negate": true,
+          "params": {
+            "entity_id": "input_boolean.chauffage_horsgel",
+            "state": "on"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "rdc_teletravail",
+        "rdc_travail",
+        "rdc_repos"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "switch.turn_on",
+          "entity_ids": [
+            "switch.contacteur_de_la_chaudiere"
+          ],
+          "data": {}
+        }
+      ],
+      "hold_ids": []
+    },
+    "rdc_horsgel": {
+      "notify": {
+        "channels": [
+          "mail"
+        ],
+        "on_start": true,
+        "on_end": true,
+        "title": "Chauffage RDC",
+        "message": "HorsGel",
+        "message_end": "Fin du HorsGel"
+      },
+      "id": "rdc_horsgel",
+      "name": "HorsGel RDC (global ou porte ouverte 5 min)",
+      "project_id": "chauffage_rdc",
+      "enabled": true,
+      "priority": 90,
+      "condition_operator": "or",
+      "group_operators": [
+        "or"
+      ],
+      "conditions": [
+        {
+          "type": "state_is",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "entity_id": "input_boolean.chauffage_horsgel",
+            "state": "on"
+          }
+        },
+        {
+          "type": "ha_condition",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "config": {
+              "condition": "template",
+              "value_template": "{% set ns = namespace(open=false) %}{% for e in ['binary_sensor.do_cuisine', 'binary_sensor.do_sejour', 'binary_sensor.do_salon', 'binary_sensor.do_porte_entree'] %}{% if state_attr(e, 'Door open') == 'open' and states[e] is not none and now() - states[e].last_updated >= timedelta(minutes=5) %}{% set ns.open = true %}{% endif %}{% endfor %}{{ ns.open }}"
+            },
+            "ui": "yaml",
+            "yaml": "condition: template\nvalue_template: '{% set ns = namespace(open=false) %}{% for e in [''binary_sensor.do_cuisine'',\n  ''binary_sensor.do_sejour'', ''binary_sensor.do_salon'', ''binary_sensor.do_porte_entree'']\n  %}{% if state_attr(e, ''Door open'') == ''open'' and states[e] is not none and now()\n  - states[e].last_updated >= timedelta(minutes=5) %}{% set ns.open = true %}{% endif\n  %}{% endfor %}{{ ns.open }}'\n"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "rdc_teletravail",
+        "rdc_travail",
+        "rdc_repos"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.cellier"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_horsgel_rdc') }}"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "rdc_reduit": {
+      "notify": null,
+      "id": "rdc_reduit",
+      "name": "TéléTravail · RDC Réduit 23:50-06:00",
+      "project_id": "chauffage_rdc",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "and",
+      "group_operators": [
+        "and"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "23:50",
+            "end_time": "05:59"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "rdc_teletravail"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.cellier"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_reduit_rdc') }}"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "rdc_confort": {
+      "notify": null,
+      "id": "rdc_confort",
+      "name": "TéléTravail · RDC Confort 06:00-18:00",
+      "project_id": "chauffage_rdc",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "and",
+      "group_operators": [
+        "and"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "06:00",
+            "end_time": "17:59"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "rdc_teletravail"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.cellier"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_confort_rdc') }}"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "rdc_confort_plus": {
+      "notify": null,
+      "id": "rdc_confort_plus",
+      "name": "TéléTravail · RDC Confort+ 18:00-23:50",
+      "project_id": "chauffage_rdc",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "and",
+      "group_operators": [
+        "and"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "18:00",
+            "end_time": "23:49"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "rdc_teletravail"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.cellier"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_confort_rdc_2') }}"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "etage_horsgel": {
+      "notify": {
+        "channels": [
+          "mail"
+        ],
+        "on_start": true,
+        "on_end": true,
+        "title": "Chauffage Etage",
+        "message": "HorsGel",
+        "message_end": "Fin du HorsGel"
+      },
+      "id": "etage_horsgel",
+      "name": "HorsGel Etage (global, porte ou velux ouvert 5 min)",
+      "project_id": "chauffage_etage",
+      "enabled": true,
+      "priority": 90,
+      "condition_operator": "or",
+      "group_operators": [
+        "or"
+      ],
+      "conditions": [
+        {
+          "type": "state_is",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "entity_id": "input_boolean.chauffage_horsgel",
+            "state": "on"
+          }
+        },
+        {
+          "type": "ha_condition",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "config": {
+              "condition": "template",
+              "value_template": "{% set ns = namespace(open=false) %}{% for e in ['binary_sensor.do_bureau', 'binary_sensor.do_suite_parental'] %}{% if state_attr(e, 'Door open') == 'open' and states[e] is not none and now() - states[e].last_updated >= timedelta(minutes=5) %}{% set ns.open = true %}{% endif %}{% endfor %}{{ ns.open }}"
+            },
+            "ui": "yaml",
+            "yaml": "condition: template\nvalue_template: '{% set ns = namespace(open=false) %}{% for e in [''binary_sensor.do_bureau'',\n  ''binary_sensor.do_suite_parental''] %}{% if state_attr(e, ''Door open'') == ''open''\n  and states[e] is not none and now() - states[e].last_updated >= timedelta(minutes=5)\n  %}{% set ns.open = true %}{% endif %}{% endfor %}{{ ns.open }}'\n"
+          }
+        },
+        {
+          "type": "state_is",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "entity_id": "cover.velux_de_la_chambre",
+            "state": "open",
+            "for_minutes": 5
+          }
+        },
+        {
+          "type": "state_is",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "entity_id": "cover.velux_de_la_salle_de_bain",
+            "state": "open",
+            "for_minutes": 5
+          }
+        },
+        {
+          "type": "state_is",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "entity_id": "cover.velux_de_la_salle_d_eau",
+            "state": "open",
+            "for_minutes": 5
+          }
+        }
+      ],
+      "scenario_ids": [
+        "etage_teletravail",
+        "etage_travail",
+        "etage_repos"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_du_bureau_nodeid_2_climate",
+            "climate.chauffage_de_la_chambre_nodeid_6_climate",
+            "climate.chauffage_de_la_suite_parentale_nodeid_3_climate",
+            "climate.chauffage_de_la_salle_d_eau_nodeid_4_climate",
+            "climate.chauffage_de_la_salle_de_bain_nodeid_5_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_horsgel_etage') }}",
+            "hvac_mode": "heat"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "etage_bureau_teletravail": {
+      "notify": null,
+      "id": "etage_bureau_teletravail",
+      "name": "TéléTravail · Bureau télétravail 08:00-19:00",
+      "project_id": "chauffage_etage",
+      "enabled": true,
+      "priority": 60,
+      "condition_operator": "and",
+      "group_operators": [
+        "and"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "08:00",
+            "end_time": "18:59"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "etage_teletravail"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_du_bureau_nodeid_2_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_confort_etage') }}",
+            "hvac_mode": "heat"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "etage_confort": {
+      "notify": null,
+      "id": "etage_confort",
+      "name": "TéléTravail · Etage Confort 07:00-10:00 et 20:00-23:50",
+      "project_id": "chauffage_etage",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "or",
+      "group_operators": [
+        "or"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "07:00",
+            "end_time": "09:59"
+          }
+        },
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "20:00",
+            "end_time": "23:49"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "etage_teletravail"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_de_la_chambre_nodeid_6_climate",
+            "climate.chauffage_de_la_suite_parentale_nodeid_3_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_confort_chambre_etage') }}",
+            "hvac_mode": "heat"
+          }
+        },
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_du_bureau_nodeid_2_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_confort_etage') }}",
+            "hvac_mode": "heat"
+          }
+        },
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_de_la_salle_de_bain_nodeid_5_climate",
+            "climate.chauffage_de_la_salle_d_eau_nodeid_4_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_sdb_etage') }}",
+            "hvac_mode": "heat"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "etage_reduit": {
+      "notify": null,
+      "id": "etage_reduit",
+      "name": "TéléTravail · Etage Réduit 23:50-07:00 et 10:00-20:00",
+      "project_id": "chauffage_etage",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "or",
+      "group_operators": [
+        "or"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "23:50",
+            "end_time": "06:59"
+          }
+        },
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "10:00",
+            "end_time": "19:59"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "etage_teletravail"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_de_la_chambre_nodeid_6_climate",
+            "climate.chauffage_de_la_suite_parentale_nodeid_3_climate",
+            "climate.chauffage_du_bureau_nodeid_2_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_reduit_chambre_etage') }}",
+            "hvac_mode": "heat"
+          }
+        },
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_de_la_salle_de_bain_nodeid_5_climate",
+            "climate.chauffage_de_la_salle_d_eau_nodeid_4_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_reduit_etage') }}",
+            "hvac_mode": "heat"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "etage_chaudiere_on": {
+      "notify": null,
+      "id": "etage_chaudiere_on",
+      "name": "Chaudière Etage ON (1 zone < consigne-0,3 ou 2 zones < consigne)",
+      "project_id": "chauffage_etage",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "and",
+      "group_operators": [
+        "and"
+      ],
+      "conditions": [
+        {
+          "type": "ha_condition",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "config": {
+              "condition": "template",
+              "value_template": "{% set ns = namespace(hyst=0, below=0) %}{% for e in ['climate.chauffage_du_bureau_nodeid_2_climate', 'climate.chauffage_de_la_chambre_nodeid_6_climate', 'climate.chauffage_de_la_suite_parentale_nodeid_3_climate', 'climate.chauffage_de_la_salle_d_eau_nodeid_4_climate', 'climate.chauffage_de_la_salle_de_bain_nodeid_5_climate'] %}{% set c = state_attr(e, 'current_temperature') | float(0) %}{% set t = state_attr(e, 'temperature') | float(0) %}{% if c + 0.3 < t %}{% set ns.hyst = ns.hyst + 1 %}{% endif %}{% if c < t %}{% set ns.below = ns.below + 1 %}{% endif %}{% endfor %}{{ ns.hyst > 0 or ns.below > 1 }}"
+            },
+            "ui": "yaml",
+            "yaml": "condition: template\nvalue_template: '{% set ns = namespace(hyst=0, below=0) %}{% for e in [''climate.chauffage_du_bureau_nodeid_2_climate'',\n  ''climate.chauffage_de_la_chambre_nodeid_6_climate'', ''climate.chauffage_de_la_suite_parentale_nodeid_3_climate'',\n  ''climate.chauffage_de_la_salle_d_eau_nodeid_4_climate'', ''climate.chauffage_de_la_salle_de_bain_nodeid_5_climate'']\n  %}{% set c = state_attr(e, ''current_temperature'') | float(0) %}{% set t = state_attr(e,\n  ''temperature'') | float(0) %}{% if c + 0.3 < t %}{% set ns.hyst = ns.hyst + 1 %}{%\n  endif %}{% if c < t %}{% set ns.below = ns.below + 1 %}{% endif %}{% endfor %}{{\n  ns.hyst > 0 or ns.below > 1 }}'\n"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "etage_teletravail",
+        "etage_travail",
+        "etage_repos"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "switch.turn_on",
+          "entity_ids": [
+            "switch.switch_de_la_chaudiere_switch"
+          ],
+          "data": {}
+        }
+      ],
+      "hold_ids": []
+    },
+    "etage_chaudiere_off": {
+      "notify": null,
+      "id": "etage_chaudiere_off",
+      "name": "Chaudière Etage OFF (aucune zone < consigne)",
+      "project_id": "chauffage_etage",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "and",
+      "group_operators": [
+        "and"
+      ],
+      "conditions": [
+        {
+          "type": "ha_condition",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "config": {
+              "condition": "template",
+              "value_template": "{% set ns = namespace(hyst=0, below=0) %}{% for e in ['climate.chauffage_du_bureau_nodeid_2_climate', 'climate.chauffage_de_la_chambre_nodeid_6_climate', 'climate.chauffage_de_la_suite_parentale_nodeid_3_climate', 'climate.chauffage_de_la_salle_d_eau_nodeid_4_climate', 'climate.chauffage_de_la_salle_de_bain_nodeid_5_climate'] %}{% set c = state_attr(e, 'current_temperature') | float(0) %}{% set t = state_attr(e, 'temperature') | float(0) %}{% if c + 0.3 < t %}{% set ns.hyst = ns.hyst + 1 %}{% endif %}{% if c < t %}{% set ns.below = ns.below + 1 %}{% endif %}{% endfor %}{{ ns.below == 0 }}"
+            },
+            "ui": "yaml",
+            "yaml": "condition: template\nvalue_template: '{% set ns = namespace(hyst=0, below=0) %}{% for e in [''climate.chauffage_du_bureau_nodeid_2_climate'',\n  ''climate.chauffage_de_la_chambre_nodeid_6_climate'', ''climate.chauffage_de_la_suite_parentale_nodeid_3_climate'',\n  ''climate.chauffage_de_la_salle_d_eau_nodeid_4_climate'', ''climate.chauffage_de_la_salle_de_bain_nodeid_5_climate'']\n  %}{% set c = state_attr(e, ''current_temperature'') | float(0) %}{% set t = state_attr(e,\n  ''temperature'') | float(0) %}{% if c + 0.3 < t %}{% set ns.hyst = ns.hyst + 1 %}{%\n  endif %}{% if c < t %}{% set ns.below = ns.below + 1 %}{% endif %}{% endfor %}{{\n  ns.below == 0 }}'\n"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "etage_teletravail",
+        "etage_travail",
+        "etage_repos"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "switch.turn_off",
+          "entity_ids": [
+            "switch.switch_de_la_chaudiere_switch"
+          ],
+          "data": {}
+        }
+      ],
+      "hold_ids": []
+    },
+    "rdc_travail_reduit": {
+      "notify": null,
+      "id": "rdc_travail_reduit",
+      "name": "Travail · RDC Réduit 23:50-05:00 et 08:30-18:00",
+      "project_id": "chauffage_rdc",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "or",
+      "group_operators": [
+        "or"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "23:50",
+            "end_time": "04:59"
+          }
+        },
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "08:30",
+            "end_time": "17:59"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "rdc_travail"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.cellier"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_reduit_rdc') }}"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "rdc_travail_confort": {
+      "notify": null,
+      "id": "rdc_travail_confort",
+      "name": "Travail · RDC Confort 05:00-08:30 et 18:00-20:00",
+      "project_id": "chauffage_rdc",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "or",
+      "group_operators": [
+        "or"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "05:00",
+            "end_time": "08:29"
+          }
+        },
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "18:00",
+            "end_time": "19:59"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "rdc_travail"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.cellier"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_confort_rdc') }}"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "rdc_travail_confort_plus": {
+      "notify": null,
+      "id": "rdc_travail_confort_plus",
+      "name": "Travail · RDC Confort+ 20:00-23:50",
+      "project_id": "chauffage_rdc",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "or",
+      "group_operators": [
+        "or"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "20:00",
+            "end_time": "23:49"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "rdc_travail"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.cellier"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_confort_rdc_2') }}"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "rdc_repos_reduit": {
+      "notify": null,
+      "id": "rdc_repos_reduit",
+      "name": "Repos · RDC Réduit 23:50-08:00",
+      "project_id": "chauffage_rdc",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "or",
+      "group_operators": [
+        "or"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "23:50",
+            "end_time": "07:59"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "rdc_repos"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.cellier"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_reduit_rdc') }}"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "rdc_repos_confort": {
+      "notify": null,
+      "id": "rdc_repos_confort",
+      "name": "Repos · RDC Confort 08:00-18:00",
+      "project_id": "chauffage_rdc",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "or",
+      "group_operators": [
+        "or"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "08:00",
+            "end_time": "17:59"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "rdc_repos"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.cellier"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_confort_rdc') }}"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "rdc_repos_confort_plus": {
+      "notify": null,
+      "id": "rdc_repos_confort_plus",
+      "name": "Repos · RDC Confort+ 18:00-23:50",
+      "project_id": "chauffage_rdc",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "or",
+      "group_operators": [
+        "or"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "18:00",
+            "end_time": "23:49"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "rdc_repos"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.cellier"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_confort_rdc_2') }}"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "etage_travail_reduit": {
+      "notify": null,
+      "id": "etage_travail_reduit",
+      "name": "Travail · Etage Réduit 23:50-06:00 et 08:30-20:00",
+      "project_id": "chauffage_etage",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "or",
+      "group_operators": [
+        "or"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "23:50",
+            "end_time": "05:59"
+          }
+        },
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "08:30",
+            "end_time": "19:59"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "etage_travail"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_de_la_chambre_nodeid_6_climate",
+            "climate.chauffage_de_la_suite_parentale_nodeid_3_climate",
+            "climate.chauffage_du_bureau_nodeid_2_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_reduit_chambre_etage') }}",
+            "hvac_mode": "heat"
+          }
+        },
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_de_la_salle_de_bain_nodeid_5_climate",
+            "climate.chauffage_de_la_salle_d_eau_nodeid_4_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_reduit_etage') }}",
+            "hvac_mode": "heat"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "etage_travail_confort": {
+      "notify": null,
+      "id": "etage_travail_confort",
+      "name": "Travail · Etage Confort 06:00-08:30 et 20:00-23:50",
+      "project_id": "chauffage_etage",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "or",
+      "group_operators": [
+        "or"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "06:00",
+            "end_time": "08:29"
+          }
+        },
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "20:00",
+            "end_time": "23:49"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "etage_travail"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_de_la_chambre_nodeid_6_climate",
+            "climate.chauffage_de_la_suite_parentale_nodeid_3_climate",
+            "climate.chauffage_du_bureau_nodeid_2_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_confort_chambre_etage') }}",
+            "hvac_mode": "heat"
+          }
+        },
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_de_la_salle_de_bain_nodeid_5_climate",
+            "climate.chauffage_de_la_salle_d_eau_nodeid_4_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_sdb_etage') }}",
+            "hvac_mode": "heat"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "etage_repos_reduit": {
+      "notify": null,
+      "id": "etage_repos_reduit",
+      "name": "Repos · Etage Réduit 23:50-08:00 et 11:30-20:00",
+      "project_id": "chauffage_etage",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "or",
+      "group_operators": [
+        "or"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "23:50",
+            "end_time": "07:59"
+          }
+        },
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "11:30",
+            "end_time": "19:59"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "etage_repos"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_de_la_chambre_nodeid_6_climate",
+            "climate.chauffage_de_la_suite_parentale_nodeid_3_climate",
+            "climate.chauffage_du_bureau_nodeid_2_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_reduit_chambre_etage') }}",
+            "hvac_mode": "heat"
+          }
+        },
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_de_la_salle_de_bain_nodeid_5_climate",
+            "climate.chauffage_de_la_salle_d_eau_nodeid_4_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_reduit_etage') }}",
+            "hvac_mode": "heat"
+          }
+        }
+      ],
+      "hold_ids": []
+    },
+    "etage_repos_confort": {
+      "notify": null,
+      "id": "etage_repos_confort",
+      "name": "Repos · Etage Confort 08:00-11:30 et 20:00-23:50",
+      "project_id": "chauffage_etage",
+      "enabled": true,
+      "priority": 50,
+      "condition_operator": "or",
+      "group_operators": [
+        "or"
+      ],
+      "conditions": [
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "08:00",
+            "end_time": "11:29"
+          }
+        },
+        {
+          "type": "time_between",
+          "group": 0,
+          "negate": false,
+          "params": {
+            "start_time": "20:00",
+            "end_time": "23:49"
+          }
+        }
+      ],
+      "scenario_ids": [
+        "etage_repos"
+      ],
+      "safety": false,
+      "no_action": false,
+      "manual_rearm": false,
+      "actions": [
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_de_la_chambre_nodeid_6_climate",
+            "climate.chauffage_de_la_suite_parentale_nodeid_3_climate",
+            "climate.chauffage_du_bureau_nodeid_2_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_confort_chambre_etage') }}",
+            "hvac_mode": "heat"
+          }
+        },
+        {
+          "service": "climate.set_temperature",
+          "entity_ids": [
+            "climate.chauffage_de_la_salle_de_bain_nodeid_5_climate",
+            "climate.chauffage_de_la_salle_d_eau_nodeid_4_climate"
+          ],
+          "data": {
+            "temperature": "{{ states('input_number.chauffage_consigne_sdb_etage') }}",
+            "hvac_mode": "heat"
+          }
+        }
+      ],
+      "hold_ids": []
+    }
+  }
+}

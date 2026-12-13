@@ -1,0 +1,892 @@
+"""Sending the commands of the winning rules.
+
+The commands of a rule are sent once to a target, when the rule starts to
+win it. While the same rule keeps winning nothing is sent again, so manual
+changes are respected -- except when a template of the data now gives
+another value (e.g. a setpoint read from an input_number): the commands are
+then sent again. Nothing is sent when no rule wins any more.
+
+Each target has at most one job. A new winner supersedes the job: the
+command being sent is awaited (it may already have taken effect), the
+remaining ones are dropped, then the new commands start.
+
+Check of the state (settings verify_*): some time after the last command,
+the state of the target is compared with what the commands should give
+(verify.py). Nothing moved: the commands were lost, they are sent again
+(at most MAX_RESENDS times). Something else moved: the target was changed
+by hand, and it is paused (settings manual_pause_*): the winners are only
+recorded, until the pause ends (time, another rule, back to the expected
+state, a safety rule, or "Resume"); the current winner is then applied.
+After the check, the target stays followed: a later manual change pauses
+it too, and coming back from "unavailable" in the wrong state sends again.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import Context, Event, State, callback
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+from homeassistant.util import dt as dt_util
+
+from .commands import (
+    Command,
+    async_service_problem,
+    has_templates,
+    render_command,
+    template_entities,
+)
+from .const import (
+    DOMAIN,
+    HANDLED_RULES_KEY,
+    LOG_EVENT_COMMAND,
+    PAUSE_MODE_DURATION,
+    PAUSE_MODE_FIRST,
+    PAUSE_MODE_OFF,
+    PAUSE_MODE_RULE,
+    PAUSED_TARGETS_KEY,
+)
+from .models import RuleMatch
+from .verify import Check, expected_checks, mismatches, value_of
+
+if TYPE_CHECKING:
+    from .coordinator import RulesCoordinator
+
+_LOGGER = logging.getLogger(__name__)
+
+# A failed command is sent again this many times, after this delay (seconds)
+MAX_RETRIES = 2
+RETRY_DELAY = 60
+# A command without answer for this long counts as failed (seconds): it must
+# not block the target forever
+COMMAND_TIMEOUT = 30
+# Commands found not applied are sent again this many times
+MAX_RESENDS = 2
+
+STATUS_RUNNING = "running"
+STATUS_WAITING = "waiting"
+STATUS_RETRY = "retry"
+STATUS_FAILED = "failed"
+STATUS_PAUSED = "paused"
+STATUS_UNCONFIRMED = "unconfirmed"
+
+
+def _now() -> float:
+    """Current time (timestamp), for the pauses."""
+    return dt_util.utcnow().timestamp()
+
+
+def _readable(state: State | None) -> bool:
+    """Whether the state of a target can be compared."""
+    return state is not None and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+
+
+# Still moving (covers, valves): compared once it stops
+_MOVING = frozenset({"opening", "closing"})
+
+
+def _settled(state: State | None) -> bool:
+    """Whether the state of a target is readable and no longer moving."""
+    return _readable(state) and state.state not in _MOVING
+
+
+@dataclass(slots=True, eq=False)
+class Job:
+    """Commands being sent to a target."""
+
+    target_id: str
+    rule_id: str
+    commands: list[Command]
+    # Next command to send, and failures of that command
+    index: int = 0
+    failures: int = 0
+    status: str = STATUS_RUNNING
+    error: str | None = None
+    superseded: bool = False
+    context: Context = field(default_factory=Context)
+    # Commands as sent (templates rendered), in order
+    sent: list[Command] = field(default_factory=list)
+    # Ends a wait (superseded, or state change of the target)
+    wake: asyncio.Event = field(default_factory=asyncio.Event)
+    # Sending again commands found not applied (count)
+    resends: int = 0
+    # State of the target before the first command (to tell a lost command
+    # from a manual change)
+    before: State | None = None
+
+
+@dataclass(slots=True, eq=False)
+class Watch:
+    """State expected on a target after its commands were sent."""
+
+    rule_id: str
+    checks: dict[str, Check]
+    before: State | None
+    resends: int = 0
+    # False until the check after the delay found the expected state
+    verified: bool = False
+    cancel_timer: Callable[[], None] | None = None
+
+
+class CommandExecutor:
+    """Send the commands of the rules that start to win."""
+
+    def __init__(self, coordinator: RulesCoordinator) -> None:
+        """Initialize the executor."""
+        self._coordinator = coordinator
+        self._storage = coordinator.storage
+        # Last winner seen for each target (None: no rule)
+        self._winners: dict[str, str | None] = {}
+        # Last winner whose commands need nothing more. Persisted: after a
+        # restart the same winner sends nothing. None while a job is pending,
+        # so that it starts again after a restart.
+        self._handled: dict[str, str | None] = {}
+        self._jobs: dict[str, Job] = {}
+        # Rendered commands last sent to each target by its handled winner,
+        # for the rules with templates: (rule id, commands)
+        self._sent: dict[str, tuple[str, list[Command]]] = {}
+        # Last task of each target, and every unfinished one (a superseded
+        # task may still be sending a command)
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._running: set[asyncio.Task[None]] = set()
+        # The next cycle only records the winners (configuration imported or
+        # converted). Survives a restart: the store then has no handled rules.
+        self._baseline = False
+        self._stopped = False
+        # Expected states being checked or followed, paused targets
+        # (persisted: target id -> {rule_id, since, until, mode}), targets
+        # whose commands were never found applied (target id -> rule id)
+        self._watches: dict[str, Watch] = {}
+        self._paused: dict[str, dict[str, Any]] = {}
+        self._unconfirmed: dict[str, str] = {}
+        self._state_unsubs: dict[str, Callable[[], None]] = {}
+        self._pause_timers: dict[str, Callable[[], None]] = {}
+
+    # ------------------------------------------------------------------
+    # State
+    # ------------------------------------------------------------------
+
+    def restore(self) -> None:
+        """Load the winners handled before the restart."""
+        stored = self._storage._data.get(HANDLED_RULES_KEY)
+        self._baseline = not isinstance(stored, dict)
+        self._handled = {} if self._baseline else {
+            target_id: rule_id for target_id, rule_id in stored.items()
+            if rule_id is None or isinstance(rule_id, str)
+        }
+        self._winners = dict(self._handled)
+        stored = self._storage._data.get(PAUSED_TARGETS_KEY)
+        for target_id, pause in (stored if isinstance(stored, dict) else {}).items():
+            if isinstance(pause, dict) and isinstance(pause.get("rule_id"), str):
+                self._paused[target_id] = pause
+                self._track(target_id)
+                self._schedule_pause_end(target_id)
+
+    def _persist(self) -> None:
+        """Write the handled winners into the store (debounced save)."""
+        if self._baseline:
+            return  # written by end_cycle()
+        if self._storage._data.get(HANDLED_RULES_KEY) != self._handled:
+            self._storage._data[HANDLED_RULES_KEY] = dict(self._handled)
+            self._storage.schedule_save()
+
+    def _set_handled(self, target_id: str, rule_id: str | None) -> None:
+        self._handled[target_id] = rule_id
+        self._persist()
+
+    @property
+    def in_baseline(self) -> bool:
+        """Whether the next cycle only records the winners (configuration replaced)."""
+        return self._baseline
+
+    def status(self, target_id: str) -> dict[str, Any] | None:
+        """Unfinished or failed commands of a target, or its pause, for the panel."""
+        pause = self._paused.get(target_id)
+        if pause is not None:
+            until = pause.get("until")
+            return {
+                "status": STATUS_PAUSED, "error": None, "rule_id": pause["rule_id"],
+                "mode": pause.get("mode"),
+                "until": dt_util.utc_from_timestamp(until).isoformat() if until else None,
+            }
+        job = self._jobs.get(target_id)
+        if job is None:
+            if target_id in self._unconfirmed:
+                return {"status": STATUS_UNCONFIRMED, "error": None,
+                        "rule_id": self._unconfirmed[target_id]}
+            return None
+        return {"status": job.status, "error": job.error, "rule_id": job.rule_id}
+
+    def is_paused(self, target_id: str) -> bool:
+        """Whether a target is paused after a manual change."""
+        return target_id in self._paused
+
+    def paused_targets(self) -> dict[str, dict[str, Any]]:
+        """Paused targets: rule, mode and end (ISO, None until another rule wins)."""
+        return {target_id: self.status(target_id) or {} for target_id in self._paused}
+
+    def commands_for(self, rule_id: str, target_id: str) -> list[Command]:
+        """Commands of a rule for a target (none for a "do nothing" rule)."""
+        rule = self._storage.rules.get(rule_id)
+        if rule is None or rule.no_action:
+            return []
+        return [action.command() for action in rule.actions if target_id in action.entity_ids]
+
+    def forget_targets_except(self, keep: set[str]) -> None:
+        """Drop the state of targets that no longer exist."""
+        for target_id in (set(self._winners) | set(self._handled)) - keep:
+            self._supersede(target_id)
+            self._winners.pop(target_id, None)
+            self._handled.pop(target_id, None)
+            self._sent.pop(target_id, None)
+            self._unconfirmed.pop(target_id, None)
+            self._drop_watch(target_id)
+            if self._paused.pop(target_id, None) is not None:
+                self._cancel_pause_timer(target_id)
+                self._untrack_if_idle(target_id)
+                self._persist_pauses()
+        self._persist()
+
+    def forget_rule(self, rule_id: str) -> None:
+        """A rule was deleted: a new one may reuse its id."""
+        for target_id, winner in list(self._winners.items()):
+            if winner == rule_id:
+                self._supersede(target_id)
+                self._drop_watch(target_id)
+                self._unconfirmed.pop(target_id, None)
+                self._winners[target_id] = None
+                self._handled[target_id] = None
+        self._persist()
+
+    def rename_rule(self, old_id: str, new_id: str) -> None:
+        """Follow a rule id rename (not a new winner)."""
+        for mapping in (self._winners, self._handled):
+            for target_id, rule_id in mapping.items():
+                if rule_id == old_id:
+                    mapping[target_id] = new_id
+        for job in self._jobs.values():
+            if job.rule_id == old_id:
+                job.rule_id = new_id
+        for target_id, (rule_id, commands) in list(self._sent.items()):
+            if rule_id == old_id:
+                self._sent[target_id] = (new_id, commands)
+        for watch in self._watches.values():
+            if watch.rule_id == old_id:
+                watch.rule_id = new_id
+        for target_id, rule_id in list(self._unconfirmed.items()):
+            if rule_id == old_id:
+                self._unconfirmed[target_id] = new_id
+        renamed = False
+        for pause in self._paused.values():
+            if pause["rule_id"] == old_id:
+                pause["rule_id"] = new_id
+                renamed = True
+        if renamed:
+            self._persist_pauses()
+        self._persist()
+
+    @callback
+    def reset(self) -> None:
+        """Configuration replaced: the next winners send nothing.
+
+        Called before anything else can run with the new configuration, which
+        has no handled rules: a restart would not forget it either.
+        """
+        for target_id in list(self._jobs):
+            self._supersede(target_id)
+        self._winners.clear()
+        self._handled.clear()
+        self._sent.clear()
+        self._unconfirmed.clear()
+        for target_id in list(self._watches):
+            self._drop_watch(target_id)
+        for target_id in list(self._paused):
+            self._cancel_pause_timer(target_id)
+        self._paused.clear()
+        for unsub in self._state_unsubs.values():
+            unsub()
+        self._state_unsubs.clear()
+        self._storage._data.pop(PAUSED_TARGETS_KEY, None)
+        self._baseline = True
+
+    @callback
+    def suspend(self) -> None:
+        """Send nothing more (Home Assistant is stopping)."""
+        self._stopped = True
+        for job in self._jobs.values():
+            job.wake.set()
+        for watch in self._watches.values():
+            if watch.cancel_timer is not None:
+                watch.cancel_timer()
+                watch.cancel_timer = None
+        for target_id in list(self._pause_timers):
+            self._cancel_pause_timer(target_id)
+        for unsub in self._state_unsubs.values():
+            unsub()
+        self._state_unsubs.clear()
+
+    async def async_stop(self) -> None:
+        """Stop for good (unload)."""
+        self.suspend()
+        tasks = set(self._running)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.wait(tasks)
+
+    # ------------------------------------------------------------------
+    # Winners
+    # ------------------------------------------------------------------
+
+    @callback
+    def process(self, target_id: str, match: RuleMatch | None) -> None:
+        """Handle the winner of a target; only a change sends commands."""
+        rule_id = match.rule_id if match else None
+        if self._stopped:
+            return
+        if target_id in self._paused and not self._baseline:
+            self._process_paused(target_id, match)
+            return
+        if (
+            not self._baseline
+            and target_id in self._winners
+            and self._winners[target_id] == rule_id
+        ):
+            if rule_id is not None:
+                self._check_values(target_id, rule_id)
+            return
+        if rule_id is None or self._baseline:
+            self._supersede(target_id)
+            self._drop_watch(target_id)
+            self._unconfirmed.pop(target_id, None)
+            self._winners[target_id] = rule_id
+            self._set_handled(target_id, rule_id)
+            return
+        self._start(target_id, rule_id)
+
+    def _rendered(self, rule_id: str, target_id: str) -> list[Command] | None:
+        """Commands with their templates rendered now (None: none, or one fails)."""
+        commands = self.commands_for(rule_id, target_id)
+        if not any(has_templates(command.data) for command in commands):
+            return None
+        try:
+            return [render_command(self._coordinator.hass, command) for command in commands]
+        except ValueError:
+            return None  # reported when the commands are sent
+
+    def _check_values(self, target_id: str, rule_id: str) -> None:
+        """Same winner: send again when a template now gives another value."""
+        if target_id in self._jobs or self._handled.get(target_id) != rule_id:
+            return
+        now = self._rendered(rule_id, target_id)
+        if now is None:
+            self._sent.pop(target_id, None)
+            return
+        previous = self._sent.get(target_id)
+        if previous is None or previous[0] != rule_id:
+            # Not sent by this run (restart, baseline): the current values
+            # are the reference, nothing is sent
+            self._sent[target_id] = (rule_id, now)
+            return
+        if now != previous[1]:
+            self._log(target_id, rule_id, "value_changed", now)
+            self._start(target_id, rule_id)
+
+    def template_entities(self) -> set[str]:
+        """Entities read by the templates of the actions (to follow their changes)."""
+        hass = self._coordinator.hass
+        entities: set[str] = set()
+        for rule in self._storage.rules.values():
+            for action in rule.actions:
+                if has_templates(action.data):
+                    entities |= template_entities(hass, action.data)
+        return entities
+
+    @callback
+    def end_cycle(self) -> None:
+        """Every target was processed."""
+        if self._baseline:
+            self._baseline = False
+            self._persist()
+
+    @callback
+    def execute(self, target_id: str, rule_id: str) -> None:
+        """Send the commands of the current winner again (ends a pause)."""
+        if not self._stopped:
+            self._end_pause(target_id, "resumed", apply=False)
+            self._start(target_id, rule_id)
+
+    @callback
+    def resume(self, target_id: str) -> bool:
+        """End the pause of a target and apply its winner (False: not paused)."""
+        if self._stopped or target_id not in self._paused:
+            return False
+        # Winner of the last cycle (the API refreshes just before)
+        self._end_pause(target_id, "resumed")
+        return True
+
+    def _supersede(self, target_id: str) -> None:
+        """End the job of a target, if any."""
+        job = self._jobs.pop(target_id, None)
+        if job is not None:
+            job.superseded = True
+            job.wake.set()
+
+    def _start(self, target_id: str, rule_id: str, resends: int = 0) -> None:
+        """Send the commands of a rule to a target."""
+        self._supersede(target_id)
+        self._drop_watch(target_id)
+        self._unconfirmed.pop(target_id, None)
+        self._winners[target_id] = rule_id
+        commands = self.commands_for(rule_id, target_id)
+        if not commands:
+            self._set_handled(target_id, rule_id)
+            return
+        self._set_handled(target_id, None)
+        job = Job(target_id, rule_id, commands, resends=resends)
+        self._jobs[target_id] = job
+        previous = self._tasks.get(target_id)
+        self._tasks[target_id] = task = self._coordinator.async_create_task(
+            self._async_run(job, previous), f"{DOMAIN}_commands_{target_id}"
+        )
+        self._running.add(task)
+        task.add_done_callback(lambda done: self._task_done(target_id, done))
+
+    @callback
+    def _task_done(self, target_id: str, task: asyncio.Task[None]) -> None:
+        self._running.discard(task)
+        if self._tasks.get(target_id) is task:
+            self._tasks.pop(target_id)
+        if not task.cancelled() and (err := task.exception()) is not None:
+            _LOGGER.error("[%s] Unexpected error while sending commands", target_id, exc_info=err)
+
+    # ------------------------------------------------------------------
+    # Check of the state, pause after a manual change
+    # ------------------------------------------------------------------
+
+    def _track(self, target_id: str) -> None:
+        """Follow the state changes of a target (checked or paused)."""
+        if target_id not in self._state_unsubs and not self._stopped:
+            self._state_unsubs[target_id] = async_track_state_change_event(
+                self._coordinator.hass, [target_id], self._on_state
+            )
+
+    def _untrack_if_idle(self, target_id: str) -> None:
+        if target_id not in self._watches and target_id not in self._paused:
+            unsub = self._state_unsubs.pop(target_id, None)
+            if unsub is not None:
+                unsub()
+
+    def _drop_watch(self, target_id: str) -> None:
+        watch = self._watches.pop(target_id, None)
+        if watch is not None:
+            if watch.cancel_timer is not None:
+                watch.cancel_timer()
+            self._untrack_if_idle(target_id)
+
+    def _watch(self, job: Job) -> None:
+        """Commands sent: check the state of the target after the delay."""
+        if not self._storage.verify_enabled:
+            return
+        checks = expected_checks(job.sent)
+        if not checks:
+            return
+        target_id = job.target_id
+        watch = Watch(job.rule_id, checks, job.before, job.resends)
+        self._watches[target_id] = watch
+        self._track(target_id)
+        watch.cancel_timer = async_call_later(
+            self._coordinator.hass, self._storage.verify_delay,
+            callback(lambda _now: self._verify(target_id, watch)),
+        )
+
+    @callback
+    def _verify(self, target_id: str, watch: Watch) -> None:
+        """Delay over: compare the state with the expected one."""
+        watch.cancel_timer = None
+        if self._watches.get(target_id) is not watch or target_id in self._jobs or self._stopped:
+            return
+        if not self._storage.verify_enabled:
+            self._drop_watch(target_id)
+            return
+        state = self._coordinator.hass.states.get(target_id)
+        if not _settled(state):
+            return  # checked when it comes back or stops (_on_state)
+        wrong = mismatches(watch.checks, state)
+        if not wrong:
+            watch.verified, watch.resends = True, 0
+            return
+        before = watch.before if _readable(watch.before) else None
+        if before is not None and any(
+            value_of(state, check.key) != value_of(before, check.key) for check in wrong
+        ):
+            self._manual_change(target_id, watch, state, wrong)
+        else:
+            self._resend(target_id, watch, "not_applied", state, wrong)
+
+    @callback
+    def _on_state(self, event: Event) -> None:
+        """State change of a checked or paused target."""
+        target_id = event.data["entity_id"]
+        new: State | None = event.data.get("new_state")
+        if self._stopped or target_id in self._jobs or not _settled(new):
+            return
+        if target_id in self._paused:
+            self._resume_if_matching(target_id)
+            return
+        watch = self._watches.get(target_id)
+        if watch is None:
+            return
+        if not self._storage.verify_enabled:
+            self._drop_watch(target_id)
+            return
+        back = not _readable(event.data.get("old_state"))
+        if not watch.verified:
+            if watch.cancel_timer is not None:
+                return  # not checked yet: the state may still move
+            if not back:
+                # The check was put off (still moving): done now
+                self._verify(target_id, watch)
+                return
+        wrong = mismatches(watch.checks, new)
+        if not wrong:
+            watch.verified, watch.resends = True, 0
+            return
+        if back:
+            # Back from unavailable in another state: it lost the commands
+            self._resend(target_id, watch, "back_available", new, wrong)
+        else:
+            self._manual_change(target_id, watch, new, wrong)
+
+    def _resend(
+        self, target_id: str, watch: Watch, key: str, state: State | None, wrong: list[Check]
+    ) -> None:
+        """The commands did not take effect: send them again, a few times."""
+        text = self._describe(state, wrong)
+        if self._winners.get(target_id) != watch.rule_id:
+            self._drop_watch(target_id)
+            return
+        if watch.resends >= MAX_RESENDS:
+            self._drop_watch(target_id)
+            self._unconfirmed[target_id] = watch.rule_id
+            self._log_text(target_id, watch.rule_id, "not_applied_failed", text)
+            self._coordinator.async_update_listeners()
+            return
+        self._log_text(target_id, watch.rule_id, key, text)
+        self._start(target_id, watch.rule_id, resends=watch.resends + 1)
+
+    def _pause_settings(self, target_id: str) -> tuple[str, int]:
+        """Pause mode and length (minutes) of a target: its project, else the settings."""
+        project = self._storage.projects.get(self._storage.targets.get(target_id, ""))
+        override = project.manual_pause if project is not None else None
+        if override:
+            return override["mode"], override.get("minutes") or self._storage.manual_pause_minutes
+        return self._storage.manual_pause_mode, self._storage.manual_pause_minutes
+
+    def _manual_change(
+        self, target_id: str, watch: Watch, state: State | None, wrong: list[Check]
+    ) -> None:
+        """The target was changed by hand: pause it (or only respect it)."""
+        self._drop_watch(target_id)
+        if self._winners.get(target_id) != watch.rule_id:
+            return  # the rule no longer wins: nothing to pause
+        text = self._describe(state, wrong)
+        rule = self._storage.rules.get(watch.rule_id)
+        mode, minutes = self._pause_settings(target_id)
+        if rule is None or rule.safety or mode == PAUSE_MODE_OFF:
+            # Respected until the next winner (a safety rule is never paused)
+            self._log_text(target_id, watch.rule_id, "manual_change", text)
+            return
+        now = _now()
+        until = now + minutes * 60 if mode in (PAUSE_MODE_DURATION, PAUSE_MODE_FIRST) else None
+        self._paused[target_id] = {
+            "rule_id": watch.rule_id, "since": now, "until": until, "mode": mode,
+        }
+        self._persist_pauses()
+        self._track(target_id)
+        self._schedule_pause_end(target_id)
+        self._log_text(
+            target_id, watch.rule_id, "manual_pause", text,
+            until=dt_util.utc_from_timestamp(until).isoformat() if until else "",
+        )
+        self._coordinator.async_update_listeners()
+
+    def _process_paused(self, target_id: str, match: RuleMatch | None) -> None:
+        """Winner of a paused target: recorded, sent only when the pause ends."""
+        pause = self._paused[target_id]
+        rule_id = match.rule_id if match else None
+        self._winners[target_id] = rule_id
+        if match is not None and match.safety:
+            self._end_pause(target_id, "safety")
+        elif pause.get("mode") in (PAUSE_MODE_RULE, PAUSE_MODE_FIRST) and rule_id != pause["rule_id"]:
+            self._end_pause(target_id, "rule")
+        elif pause.get("until") is not None and _now() >= pause["until"]:
+            self._end_pause(target_id, "timeout")
+        else:
+            self._resume_if_matching(target_id)
+
+    def _expected_now(self, target_id: str, rule_id: str) -> dict[str, Check]:
+        """Checks of the commands a rule would send now."""
+        try:
+            commands = [
+                render_command(self._coordinator.hass, command)
+                for command in self.commands_for(rule_id, target_id)
+            ]
+        except ValueError:
+            return {}
+        return expected_checks(commands)
+
+    def _resume_if_matching(self, target_id: str) -> None:
+        """End the pause when the target is back to what its winner wants."""
+        rule_id = self._winners.get(target_id)
+        if not self._storage.pause_resume_on_match or rule_id is None:
+            return
+        checks = self._expected_now(target_id, rule_id)
+        state = self._coordinator.hass.states.get(target_id)
+        if checks and _readable(state) and not mismatches(checks, state):
+            self._end_pause(target_id, "match", apply=False)
+            # Nothing to send: followed again from here
+            self._set_handled(target_id, rule_id)
+            self._sent.pop(target_id, None)
+            watch = Watch(rule_id, checks, state, verified=True)
+            self._watches[target_id] = watch
+            self._track(target_id)
+
+    def _end_pause(self, target_id: str, reason: str, *, apply: bool = True) -> None:
+        """End the pause of a target; apply: send the commands of its winner."""
+        pause = self._paused.pop(target_id, None)
+        if pause is None:
+            return
+        self._cancel_pause_timer(target_id)
+        self._persist_pauses()
+        self._log_text(target_id, pause["rule_id"], "pause_end", reason, reason=reason)
+        self._untrack_if_idle(target_id)
+        if apply:
+            rule_id = self._winners.get(target_id)
+            if rule_id is None:
+                self._set_handled(target_id, None)
+            else:
+                self._start(target_id, rule_id)
+        self._coordinator.async_update_listeners()
+
+    def _schedule_pause_end(self, target_id: str) -> None:
+        self._cancel_pause_timer(target_id)
+        until = self._paused[target_id].get("until")
+        if until is None or self._stopped:
+            return
+
+        @callback
+        def _expired(_now_dt: Any) -> None:
+            # Ended by the next cycle (_process_paused), with the current
+            # winner and after the startup delay
+            self._pause_timers.pop(target_id, None)
+            if target_id in self._paused and not self._stopped:
+                self._coordinator.async_create_task(
+                    self._coordinator.async_request_refresh(), f"{DOMAIN}_pause_end"
+                )
+
+        self._pause_timers[target_id] = async_call_later(
+            self._coordinator.hass, max(0.0, until - _now()), _expired
+        )
+
+    def _cancel_pause_timer(self, target_id: str) -> None:
+        cancel = self._pause_timers.pop(target_id, None)
+        if cancel is not None:
+            cancel()
+
+    def _persist_pauses(self) -> None:
+        self._storage._data[PAUSED_TARGETS_KEY] = {
+            target_id: dict(pause) for target_id, pause in self._paused.items()
+        }
+        self._storage.schedule_save()
+
+    @staticmethod
+    def _describe(state: State | None, wrong: list[Check]) -> str:
+        """Expected and actual values, for the logs."""
+        return ", ".join(
+            f"{check.describe()} ({value_of(state, check.key)})" for check in wrong
+        )
+
+    # ------------------------------------------------------------------
+    # Job
+    # ------------------------------------------------------------------
+
+    def _may_send(self, job: Job) -> bool:
+        """Whether the job may still act, checked right before each command.
+
+        The winner is only known as of the last cycle: whatever can forbid
+        the command since then is checked again here.
+        """
+        if job.superseded or self._stopped:
+            return False
+        rule = self._storage.rules.get(job.rule_id)
+        project = self._storage.projects.get(self._storage.targets.get(job.target_id, ""))
+        if (
+            rule is not None and project is not None
+            and rule.enabled and not rule.no_action
+            and self._coordinator.engine.rule_applies_to(rule, job.target_id)
+            and (rule.safety or (self._storage.enabled and project.enabled))
+        ):
+            return True
+        # The next cycle handles the target as a new winner
+        self._supersede(job.target_id)
+        self._winners.pop(job.target_id, None)
+        return False
+
+    def _is_available(self, target_id: str) -> bool:
+        state = self._coordinator.hass.states.get(target_id)
+        return state is not None and state.state != STATE_UNAVAILABLE
+
+    async def _async_run(self, job: Job, previous: asyncio.Task[None] | None) -> None:
+        """Send the commands of a job, in order."""
+        if previous is not None:
+            # Superseded: it only finishes the command being sent
+            await asyncio.wait({previous})
+        while await self._async_ready(job):
+            command = job.commands[job.index]
+            try:
+                error = await async_service_problem(self._coordinator.hass, command.service)
+            except Exception as err:  # noqa: BLE001 -- descriptions unreadable: not sent
+                error = f"{command.service}: {str(err) or type(err).__name__}"
+            if not self._may_send(job):
+                return
+            sent = command
+            if error is None:
+                try:
+                    sent = render_command(self._coordinator.hass, command)
+                except ValueError as err:
+                    error = f"{command.service}: {err}"
+            if error is None:
+                if job.before is None:
+                    job.before = self._coordinator.hass.states.get(job.target_id)
+                error = await self._async_call(job, sent)
+            if error is None:
+                self._log(job.target_id, job.rule_id, "command_sent", [sent])
+                del job.sent[job.index:]
+                job.sent.append(sent)
+                job.index += 1
+                job.failures = 0
+                job.error = None
+                continue
+            job.failures += 1
+            job.error = error
+            failed = job.failures > MAX_RETRIES
+            self._log(job.target_id, job.rule_id,
+                      "command_failed" if failed else "command_error", [command], error)
+            if job.superseded:
+                return
+            if failed:
+                # Kept in _jobs to show the error until the next winner
+                self._set_status(job, STATUS_FAILED)
+                self._set_handled(job.target_id, job.rule_id)
+                return
+            self._set_status(job, STATUS_RETRY)
+            await self._async_sleep(job, RETRY_DELAY)
+            if not job.superseded:
+                # The rule may no longer win
+                await self._coordinator.async_refresh()
+
+    async def _async_ready(self, job: Job) -> bool:
+        """Wait until the next command can be sent; False when the job ends."""
+        while self._may_send(job):
+            commands = self.commands_for(job.rule_id, job.target_id)
+            if commands != job.commands:
+                # Edited meanwhile: the old version is never sent
+                job.commands, job.index, job.failures, job.error = commands, 0, 0, None
+                job.sent.clear()
+            if job.index >= len(job.commands):
+                self._supersede(job.target_id)
+                self._set_handled(job.target_id, job.rule_id)
+                if any(has_templates(command.data) for command in job.commands):
+                    self._sent[job.target_id] = (job.rule_id, list(job.sent))
+                else:
+                    self._sent.pop(job.target_id, None)
+                self._watch(job)
+                self._coordinator.async_update_listeners()
+                return False
+            if self._is_available(job.target_id):
+                self._set_status(job, STATUS_RUNNING)
+                return True
+            if job.status != STATUS_WAITING:
+                self._log(job.target_id, job.rule_id, "command_waiting", job.commands[job.index:])
+                self._set_status(job, STATUS_WAITING)
+            await self._async_wait_available(job)
+            if not job.superseded and not self._stopped:
+                # The rule may no longer win
+                await self._coordinator.async_refresh()
+        return False
+
+    async def _async_wait_available(self, job: Job) -> None:
+        unsub = async_track_state_change_event(
+            self._coordinator.hass, [job.target_id], callback(lambda _event: job.wake.set())
+        )
+        try:
+            while not (job.superseded or self._stopped or self._is_available(job.target_id)):
+                job.wake.clear()
+                await job.wake.wait()
+        finally:
+            unsub()
+
+    async def _async_sleep(self, job: Job, delay: float) -> None:
+        """Wait for the delay, less when the job is superseded."""
+        job.wake.clear()
+        if job.superseded or self._stopped:
+            return
+        try:
+            async with asyncio.timeout(delay):
+                await job.wake.wait()
+        except TimeoutError:
+            pass
+
+    async def _async_call(self, job: Job, command: Command) -> str | None:
+        """Send one command to the target, return the error if any."""
+        domain, _, service = command.service.partition(".")
+        try:
+            async with asyncio.timeout(COMMAND_TIMEOUT):
+                await self._coordinator.hass.services.async_call(
+                    domain, service,
+                    # The target comes last: nothing in the data can replace it
+                    {**command.data, "entity_id": job.target_id},
+                    blocking=True, context=job.context,
+                )
+        except TimeoutError:
+            return f"no answer after {COMMAND_TIMEOUT} s"
+        except Exception as err:  # noqa: BLE001 -- any integration error
+            return str(err) or type(err).__name__
+        return None
+
+    def _set_status(self, job: Job, status: str) -> None:
+        if job.status != status:
+            job.status = status
+            self._coordinator.async_update_listeners()
+
+    def _log_text(
+        self, target_id: str, rule_id: str, key: str, text: str, **extra: str
+    ) -> None:
+        """Write a check or pause event to the activity log."""
+        rule = self._storage.rules.get(rule_id)
+        _LOGGER.info("[%s] %s: %s", target_id, key, text)
+        self._coordinator._log(
+            LOG_EVENT_COMMAND, target_id, f"{key}: {text}",
+            {"key": key, "rule_id": rule_id, "rule_name": rule.name if rule else rule_id,
+             "commands": text, "error": "", **extra},
+        )
+
+    def _log(
+        self, target_id: str, rule_id: str, key: str,
+        commands: list[Command], error: str | None = None,
+    ) -> None:
+        """Write commands to the activity log."""
+        rule = self._storage.rules.get(rule_id)
+        text = " → ".join(str(command) for command in commands)
+        if error:
+            _LOGGER.warning("[%s] %s: %s (%s)", target_id, key, text, error)
+        self._coordinator._log(
+            LOG_EVENT_COMMAND, target_id, f"{key}: {text}{f' ({error})' if error else ''}",
+            {"key": key, "rule_id": rule_id, "rule_name": rule.name if rule else rule_id,
+             "commands": text, "error": error or ""},
+        )

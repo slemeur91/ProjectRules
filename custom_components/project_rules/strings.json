@@ -1,0 +1,117 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Project Rules",
+        "description": "Add the Project Rules integration. Configure everything in the Project Rules panel (sidebar) after setup."
+      }
+    },
+    "abort": {
+      "already_configured": "Project Rules is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Project Rules Configuration",
+        "description": "Use the Project Rules panel in the sidebar to configure the integration. Navigate to the Project Rules entry in the sidebar menu."
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "master_enabled": {
+        "name": "Project Rules"
+      },
+      "project_enabled": {
+        "name": "Automation"
+      }
+    },
+    "select": {
+      "scenario": {
+        "name": "Scenario"
+      }
+    },
+    "binary_sensor": {
+      "safety_rearm": {
+        "name": "Safety re-arm needed"
+      }
+    },
+    "button": {
+      "rearm_all": {
+        "name": "Re-arm all"
+      },
+      "resume": {
+        "name": "Resume"
+      }
+    },
+    "sensor": {
+      "paused_targets": {
+        "name": "Targets paused"
+      }
+    }
+  },
+  "services": {
+    "rearm": {
+      "name": "Re-arm",
+      "description": "Re-arm targets held by a safety rule with manual re-arm. Refused for a target while its safety rule still matches.",
+      "fields": {
+        "target_id": {
+          "name": "Targets",
+          "description": "Targets to re-arm. Empty: every held target."
+        }
+      }
+    },
+    "set_scenario": {
+      "name": "Set scenario",
+      "description": "Set the active scenario of a project.",
+      "fields": {
+        "scenario": {
+          "name": "Scenario",
+          "description": "Name or ID of the scenario to activate."
+        },
+        "project": {
+          "name": "Project",
+          "description": "Name or ID of the project. Required when several projects have a scenario with this name."
+        }
+      }
+    },
+    "export_config": {
+      "name": "Export configuration",
+      "description": "Export the current configuration to a YAML file.",
+      "fields": {
+        "path": {
+          "name": "File path",
+          "description": "Path to save the configuration file. Must be a YAML file (.yaml/.yml) inside the rules folder below the Home Assistant config directory; relative paths resolve there."
+        }
+      }
+    },
+    "import_config": {
+      "name": "Import configuration",
+      "description": "Import configuration from a YAML file.",
+      "fields": {
+        "path": {
+          "name": "File path",
+          "description": "Path to the configuration file to import."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "admin_required": {
+      "message": "Admin access required for this service."
+    },
+    "scenario_not_found": {
+      "message": "Scenario \"{scenario}\" not found."
+    },
+    "scenario_ambiguous": {
+      "message": "Several projects have a scenario named \"{scenario}\": specify the project."
+    },
+    "project_not_found": {
+      "message": "Project \"{project}\" not found."
+    },
+    "starting": {
+      "message": "Startup in progress: commands are only sent 2 minutes after startup. Try again later."
+    }
+  }
+}
