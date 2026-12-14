@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from .commands import Command
 
 STATE = "state"
+# Step of a thermostat that does not tell it, as assumed by Home Assistant
+_TEMPERATURE_STEP = 0.5
 
 # Domains whose state is simply "on" / "off"
 _ON_OFF_DOMAINS = frozenset({
@@ -36,6 +38,17 @@ class Check:
     tolerance: float | None = None
     # True: any value except this one
     negate: bool = False
+    # Attribute holding the step of the target: it may round the value sent
+    # to its step, so half a step is tolerated (default_step: when absent)
+    step: str | None = None
+    default_step: float = 0.0
+
+    def _margin(self, state: State) -> float:
+        """Largest difference with the expected value."""
+        step = _num(state.attributes.get(self.step)) if self.step else None
+        if step is None or not 0 < step < float("inf"):
+            step = self.default_step
+        return max(self.tolerance or 0.0, step / 2 + 1e-6 if step else 0.0)
 
     def matches(self, state: State | None) -> bool:
         """Whether the state of the target has the expected value."""
@@ -44,7 +57,7 @@ class Check:
             return False
         if self.tolerance is not None:
             try:
-                return abs(float(actual) - float(self.value)) <= self.tolerance
+                return abs(float(actual) - float(self.value)) <= self._margin(state)
             except (TypeError, ValueError):
                 return False
         same = str(actual).lower() == str(self.value).lower()
@@ -72,9 +85,13 @@ def _num(value: Any) -> float | None:
         return None
 
 
-def _numeric(key: str, value: Any, tolerance: float) -> list[Check]:
+def _numeric(
+    key: str, value: Any, tolerance: float, step: str | None = None, default_step: float = 0.0
+) -> list[Check]:
     number = _num(value)
-    return [] if number is None else [Check(key, number, tolerance)]
+    if number is None:
+        return []
+    return [Check(key, number, tolerance, step=step, default_step=default_step)]
 
 
 def _climate_checks(domain: str, service: str, data: dict[str, Any]) -> list[Check]:
@@ -82,7 +99,7 @@ def _climate_checks(domain: str, service: str, data: dict[str, Any]) -> list[Che
     if service == "set_temperature":
         for attr in ("temperature", "target_temp_low", "target_temp_high"):
             if attr in data:
-                checks += _numeric(f"@{attr}", data[attr], 0.05)
+                checks += _numeric(f"@{attr}", data[attr], 0.05, "target_temp_step", _TEMPERATURE_STEP)
         if data.get("hvac_mode"):
             checks.append(Check(STATE, data["hvac_mode"]))
     elif domain == "climate" and service == "set_hvac_mode" and data.get("hvac_mode"):
@@ -95,14 +112,16 @@ def _climate_checks(domain: str, service: str, data: dict[str, Any]) -> list[Che
 
 
 def _light_checks(data: dict[str, Any]) -> list[Check]:
+    brightness = _num(data.get("brightness"))
     if "brightness_pct" in data:
         pct = _num(data["brightness_pct"])
-        if pct is None:
-            return [Check(STATE, "on")]
-        if pct <= 0:
-            return [Check(STATE, "off")]
-        return [Check(STATE, "on"), Check("@brightness", round(pct * 255 / 100), 3)]
-    return [Check(STATE, "on"), *_numeric("@brightness", data.get("brightness"), 3)]
+        brightness = None if pct is None else round(pct * 255 / 100)
+    if brightness is None:
+        return [Check(STATE, "on")]
+    if brightness <= 0:
+        # Home Assistant turns the light off
+        return [Check(STATE, "off")]
+    return [Check(STATE, "on"), Check("@brightness", brightness, 3)]
 
 
 def _position_checks(domain: str, service: str, data: dict[str, Any]) -> list[Check]:
@@ -118,14 +137,16 @@ def _position_checks(domain: str, service: str, data: dict[str, Any]) -> list[Ch
 def _value_checks(domain: str, service: str, data: dict[str, Any]) -> list[Check]:
     if domain in ("input_select", "select") and service == "select_option" and "option" in data:
         return [Check(STATE, data["option"])]
-    if domain in ("input_number", "number") and service == "set_value":
+    if domain == "input_number" and service == "set_value":
         return _numeric(STATE, data.get("value"), 0.001)
+    if domain == "number" and service == "set_value":
+        return _numeric(STATE, data.get("value"), 0.001, "step")
     if domain in ("input_text", "text") and service == "set_value" and "value" in data:
         return [Check(STATE, data["value"])]
     if domain == "lock" and service in ("lock", "unlock"):
         return [Check(STATE, f"{service}ed")]
     if domain == "fan" and service == "set_percentage":
-        return _numeric("@percentage", data.get("percentage"), 1)
+        return _numeric("@percentage", data.get("percentage"), 1, "percentage_step")
     if domain == "humidifier" and service == "set_humidity":
         return _numeric("@humidity", data.get("humidity"), 1)
     return []
@@ -155,6 +176,16 @@ def expected_checks(commands: list[Command]) -> dict[str, Check]:
         for check in _checks(command):
             merged[check.key] = check
     return merged
+
+
+def transition_time(commands: list[Command]) -> float:
+    """Longest transition asked to a light (seconds), before its final state."""
+    times = [
+        _num(command.data.get("transition")) or 0.0
+        for command in commands if command.service.startswith("light.")
+    ]
+    # Bounds of Home Assistant
+    return min(max([0.0, *times]), 6553.0)
 
 
 def mismatches(checks: dict[str, Check], state: State | None) -> list[Check]:

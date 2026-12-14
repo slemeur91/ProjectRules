@@ -14,7 +14,12 @@ from custom_components.project_rules.const import (
     SCENARIO_CHOICE_KEY,
     STARTUP_GRACE_PERIOD,
 )
-from custom_components.project_rules.models import NotifyChannel, parse_channels
+from custom_components.project_rules.models import (
+    MAX_RULE_NOTIFICATIONS,
+    NotifyChannel,
+    parse_channels,
+    parse_rule_notify,
+)
 from custom_components.project_rules.notify import render
 from tests.test_executor import Home
 
@@ -23,6 +28,8 @@ MAIL = {"id": "mail", "name": "Mail", "kind": "script", "target": "script.mail",
         "title_var": "message_type", "message_var": "message_corp"}
 PHONE = {"id": "phone", "name": "Phone", "kind": "notify", "target": "notify.mobile_app_phone"}
 
+FAMILY = {"id": "family", "name": "Famille", "kind": "entity",
+          "targets": ["notify.paul", "notify.anne"]}
 VOICE = {"id": "voice", "name": "Voix", "kind": "tts", "target": "tts.piper",
          "players": ["media_player.salon", "media_player.cuisine"]}
 SATELLITE = {"id": "sat", "name": "Satellite", "kind": "satellite",
@@ -99,7 +106,7 @@ class TestChannels:
         )
         entity = {"id": "e", "name": "E", "kind": "entity", "target": "notify.tv"}
         assert NotifyChannel.from_dict(entity).service_call("T", "M") == (
-            "notify", "send_message", {"entity_id": "notify.tv", "message": "M", "title": "T"},
+            "notify", "send_message", {"entity_id": ["notify.tv"], "message": "M", "title": "T"},
         )
 
     def test_voice_calls(self) -> None:
@@ -139,6 +146,8 @@ class TestChannels:
         {**MAIL, "message_var": "with space"},
         {**MAIL, "name": " "},
         {**VOICE, "players": []},
+        {**FAMILY, "targets": []},
+        {**FAMILY, "targets": ["notify.paul", "light.salon"]},
         {**VOICE, "players": ["light.salon"]},
         {**VOICE, "target": "media_player.salon"},
         {**SATELLITE, "target": "tts.piper"},
@@ -323,6 +332,31 @@ class TestRuleNotifications:
         assert missing in entry["error"]
 
     @pytest.mark.asyncio
+    async def test_several_notify_entities(self, home) -> None:
+        home.listen("notify", "send_message")
+        home.hass.states.async_set("notify.paul", "unknown")
+        await home.api(api.ws_settings_update, notification_channels=[FAMILY])
+        saved = home.storage.notification_channels[0]
+        assert (saved["target"], saved["targets"]) == ("notify.paul", FAMILY["targets"])
+
+        async def sent() -> tuple[list, dict]:
+            await home.api(api.ws_channel_test, channel_id="family")
+            return ([n[1]["entity_id"] for n in home.notified()],
+                    home.coordinator.log_storage.get_entries("notification")[0]["data"])
+
+        # One is missing: the other gets the message, the log tells it
+        calls, entry = await sent()
+        assert calls == [["notify.paul"]]
+        assert (entry["key"], "notify.anne" in entry["error"]) == ("notify_error", True)
+        home.hass.states.async_set("notify.anne", "unknown")
+        calls, entry = await sent()
+        assert (calls, entry["key"]) == ([FAMILY["targets"]], "notify_sent")
+        for entity in FAMILY["targets"]:
+            home.hass.states.async_set(entity, "unavailable")
+        calls, entry = await sent()
+        assert (calls, entry["key"]) == ([], "notify_error")
+
+    @pytest.mark.asyncio
     async def test_bad_template_is_a_failure(self, home) -> None:
         await home.api(api.ws_settings_update, notification_channels=[
             {**PHONE, "data": {"data": "{{ 1 / 0 }}"}}])
@@ -353,6 +387,59 @@ class TestRuleNotifications:
         assert heard == ["Alerte", "Alerte"]
         keys = [e["data"]["key"] for e in home.coordinator.log_storage.get_entries("notification")]
         assert keys == ["notify_sent", "notify_sent"]
+
+    @pytest.mark.asyncio
+    async def test_several_notifications(self, home) -> None:
+        """Same texts to several channels, other texts to another one."""
+        await home.rule("Alerte", conditions=_when("binary_sensor.porte"), notify=[
+            {"channels": ["mail", "phone"], "title": "Porte", "message": "Ouverte",
+             "message_end": "Fermée", "on_end": True},
+            {"channels": ["phone"], "message": "Vite"},
+            {"channels": ["phone"], "on_start": False, "on_end": True, "message": "Ouf"},
+        ])
+        await home.set("binary_sensor.porte", "on")
+        notes = home.notified()
+        assert len(notes) == 3
+        assert notes[0][1]["variables"] == {"message_corp": "Ouverte", "message_type": "Porte"}
+        assert [n[1] for n in notes[1:]] == [
+            {"title": "Porte", "message": "Ouverte"}, {"title": "Maison", "message": "Vite"}]
+        await home.set("binary_sensor.porte", "off")
+        notes = home.notified()
+        assert notes[0][1]["variables"]["message_corp"] == "Fermée"
+        assert [n[1]["message"] for n in notes[1:]] == ["Fermée", "Ouf"]
+
+    @pytest.mark.asyncio
+    async def test_single_notification_of_a_former_export(self, home) -> None:
+        await home.rule("Alerte", conditions=_when("binary_sensor.porte"))
+        data = home.storage.get_export_data()
+        data["rules"]["alerte"]["notify"] = {"channels": ["phone"], "message": "Ouverte"}
+        await home.api(api.ws_import_config, data=data)
+        saved = home.storage.rules["alerte"].notify
+        assert [(n["channels"], n["message"], n["on_start"], n["on_end"]) for n in saved] == [
+            (["phone"], "Ouverte", True, False)]
+        assert home.storage.get_export_data()["rules"]["alerte"]["notify"] == saved
+
+    def test_notifications_read(self) -> None:
+        phone = {"channels": ["phone"]}
+        assert parse_rule_notify(None) == parse_rule_notify("x") == []
+        # Never sent: without a channel, without a moment
+        assert len(parse_rule_notify([phone, {"channels": []}, "x", {**phone, "on_start": False}])) == 1
+        assert len(parse_rule_notify([phone] * 30)) == MAX_RULE_NOTIFICATIONS
+        # Only at the end: a single message
+        only_end = parse_rule_notify({**phone, "on_start": False, "on_end": True,
+                                      "message": "a", "message_end": "b"})[0]
+        assert (only_end["message"], only_end["message_end"]) == ("b", "")
+
+    @pytest.mark.asyncio
+    async def test_unknown_channel_of_any_notification(self, home) -> None:
+        notify = [{"channels": ["phone"]}, {"channels": ["fax"]}]
+        assert await home.api(api.ws_rule_add, project_id="maison", name="R", notify=notify,
+                              error="unknown_channel") == "fax"
+        # A channel deleted since may stay named by the saved rule
+        await home.rule("R", notify=[{"channels": ["phone"]}, {"channels": ["mail"]}])
+        await home.api(api.ws_settings_update, notification_channels=[PHONE])
+        await home.api(api.ws_rule_update, rule_id="r", notify=[{"channels": ["mail"]}])
+        await home.api(api.ws_rule_update, rule_id="r", notify=notify, error="unknown_channel")
 
     @pytest.mark.asyncio
     async def test_channel_tried_from_the_settings(self, home) -> None:

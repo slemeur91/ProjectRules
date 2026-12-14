@@ -825,6 +825,16 @@ export const PANEL_STYLES = `
   .sel-default { margin: 12px 0; }
   .notify-block { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
   .notify-block textarea { width: 100%; box-sizing: border-box; font: inherit; }
+  .notify-list { margin-bottom: 12px; }
+  .notify-card .cond-header { gap: 8px; }
+  .notify-card .notify-block { margin-bottom: 0; }
+  .notify-card .form-group { margin-bottom: 0; }
+  .notify-card .cond-type { white-space: nowrap; }
+  .notify-toggle { display: flex; align-items: center; flex: 1; min-width: 0; padding: 4px 0; border: none; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .notify-toggle .cond-chevron { padding: 0; margin-right: 8px; }
+  .notify-summary { margin-left: 10px; font-size: 13px; color: var(--ca-secondary-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .notify-label { font-size: 13px; font-weight: 500; color: var(--ca-secondary-text); }
+  .notify-missing { font-size: 12px; color: var(--ca-warning); margin-top: 4px; }
   .notify-moments { display: flex; flex-wrap: wrap; gap: 16px; }
   .rule-notify-badge { display: inline-flex; align-items: center; margin-left: 6px; color: var(--ca-secondary-text); }
   .channel-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--ca-border); }

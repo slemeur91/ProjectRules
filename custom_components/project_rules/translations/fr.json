@@ -112,6 +112,27 @@
     },
     "starting": {
       "message": "Démarrage en cours : les commandes ne sont envoyées que 2 minutes après le démarrage. Réessayez plus tard."
+    },
+    "export_path": {
+      "message": "Export refusé : « {path} » doit être un fichier YAML du dossier « {folder} »."
+    },
+    "export_failed": {
+      "message": "Échec de l'export : {error}"
+    },
+    "import_path": {
+      "message": "Import refusé : « {path} » est hors du dossier de configuration."
+    },
+    "import_missing": {
+      "message": "Import refusé : « {path} » est introuvable."
+    },
+    "import_too_large": {
+      "message": "Import refusé : « {path} » dépasse {limit}."
+    },
+    "import_unreadable": {
+      "message": "Import refusé : « {path} » est illisible : {error}"
+    },
+    "import_invalid": {
+      "message": "Import refusé, rien n'a été modifié : {error}"
     }
   }
 }

@@ -50,6 +50,7 @@ NOTIFY_KINDS = {
     NOTIFY_KIND_SERVICE: None,
 }
 MAX_NOTIFY_CHANNELS = 50
+MAX_RULE_NOTIFICATIONS = 20
 MAX_NOTIFY_TEXT = 1000
 _VARIABLE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 
@@ -341,8 +342,8 @@ class Rule:
     actions: list[Action] = field(default_factory=list)
     # Entities a "do nothing" rule leaves alone
     hold_ids: list[str] = field(default_factory=list)
-    # Notification when the rule starts and/or stops acting (see parse_rule_notify)
-    notify: dict[str, Any] | None = None
+    # Notifications when the rule starts and/or stops acting (see parse_rule_notify)
+    notify: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def target_ids(self) -> list[str]:
@@ -632,28 +633,40 @@ def _text(value: Any) -> str:
     return value.strip()[:MAX_NOTIFY_TEXT] if isinstance(value, str) else ""
 
 
-def parse_rule_notify(value: Any) -> dict[str, Any] | None:
-    """Notification of a rule, None when it has none.
+def parse_rule_notify(value: Any) -> list[dict[str, Any]]:
+    """Notifications of a rule, each with its own channels and texts.
 
-    {"channels": [channel ids], "on_start": bool, "on_end": bool,
-     "title": str, "message": str, "message_end": str}; empty texts use the
-    default ones. Without a channel or a moment there is no notification.
+    [{"channels": [channel ids], "on_start": bool, "on_end": bool,
+      "title": str, "message": str, "message_end": str}]; empty texts use the
+    default ones. One without a channel or a moment is dropped. A single
+    mapping, the former format, is read as a list of one.
     """
-    if not isinstance(value, dict):
-        return None
-    channels = _str_list(value.get("channels"))
-    on_start = _to_bool(value.get("on_start"), True)
-    on_end = _to_bool(value.get("on_end"), False)
-    if not channels or not (on_start or on_end):
-        return None
-    return {
-        "channels": channels,
-        "on_start": on_start,
-        "on_end": on_end,
-        "title": _text(value.get("title")),
-        "message": _text(value.get("message")),
-        "message_end": _text(value.get("message_end")),
-    }
+    if isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    result = []
+    for raw in value:
+        if not isinstance(raw, dict):
+            continue
+        channels = _str_list(raw.get("channels"))
+        on_start = _to_bool(raw.get("on_start"), True)
+        on_end = _to_bool(raw.get("on_end"), False)
+        if not channels or not (on_start or on_end):
+            continue
+        message, message_end = _text(raw.get("message")), _text(raw.get("message_end"))
+        if not on_start and message_end:
+            # Only sent at the end: a single message
+            message, message_end = message_end, ""
+        result.append({
+            "channels": channels,
+            "on_start": on_start,
+            "on_end": on_end,
+            "title": _text(raw.get("title")),
+            "message": message,
+            "message_end": message_end,
+        })
+    return result[:MAX_RULE_NOTIFICATIONS]
 
 
 def parse_manual_pause(value: Any) -> dict[str, Any] | None:
@@ -687,7 +700,8 @@ class NotifyChannel:
     """Way of sending a notification, defined once in the settings.
 
     kind "notify": target is a notify service ("notify.mobile_app_phone");
-    kind "entity": target is a notify entity (notify.send_message);
+    kind "entity": targets are notify entities (notify.send_message), target
+    being the first one;
     kind "tts": target is a speech engine (tts.speak), heard on the players;
     kind "satellite": target is a voice assistant (assist_satellite.announce);
     kind "script": target is a script, which receives the title and the
@@ -705,6 +719,7 @@ class NotifyChannel:
     target: str
     title_var: str = "title"
     message_var: str = "message"
+    targets: list[str] = field(default_factory=list)
     players: list[str] = field(default_factory=list)
     data: dict[str, Any] = field(default_factory=dict)
 
@@ -717,6 +732,7 @@ class NotifyChannel:
             "target": self.target,
             "title_var": self.title_var,
             "message_var": self.message_var,
+            "targets": self.targets,
             "players": self.players,
             "data": self.data,
         }
@@ -750,7 +766,7 @@ class NotifyChannel:
         if title:
             data["title"] = title
         if self.kind == NOTIFY_KIND_ENTITY:
-            return "notify", "send_message", {**data, "entity_id": self.target}
+            return "notify", "send_message", {**data, "entity_id": self.targets}
         return domain, service, data
 
     @classmethod
@@ -764,6 +780,16 @@ class NotifyChannel:
         target = data.get("target")
         target = target.strip().lower() if isinstance(target, str) else ""
         expected = NOTIFY_KINDS[kind]
+        targets: list[str] = []
+        if kind == NOTIFY_KIND_ENTITY:
+            # A channel saved by a former version only has its target
+            targets = parse_entity_ids(data.get("targets")) or parse_entity_ids([target])
+            if not targets:
+                raise ValueError("choose at least one entity")
+            for entity_id in targets:
+                if entity_domain(entity_id) != expected:
+                    raise ValueError(f"{entity_id!r} is not a {expected} entity")
+            target = targets[0]
         if expected is None:
             if not is_service(target):
                 raise ValueError(f"{target!r} is not a service")
@@ -790,6 +816,7 @@ class NotifyChannel:
             target=target,
             title_var=title_var if kind == NOTIFY_KIND_SCRIPT else "title",
             message_var=message_var if kind == NOTIFY_KIND_SCRIPT else "message",
+            targets=targets,
             players=players,
             data=parse_data(data, targets=True),
         )

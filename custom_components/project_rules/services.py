@@ -27,8 +27,28 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
-class _ImportRejected(Exception):
-    """Import file rejected before reading (message is logged)."""
+# English texts of the import and export errors (shown translated)
+_FILE_ERRORS = {
+    "export_path": "Export refused: '{path}' must be a YAML file inside '{folder}'",
+    "export_failed": "Export failed: {error}",
+    "import_path": "Import refused: '{path}' is outside the configuration folder",
+    "import_missing": "Import refused: '{path}' not found",
+    "import_too_large": "Import refused: '{path}' is larger than {limit}",
+    "import_unreadable": "Import refused: '{path}' cannot be read: {error}",
+    "import_invalid": "Import refused, nothing was changed: {error}",
+}
+
+
+def _file_error(key: str, **values: Any) -> ServiceValidationError:
+    """Error of an import or export, shown to whoever called the service."""
+    placeholders = {name: str(value) for name, value in values.items()}
+    return ServiceValidationError(
+        _FILE_ERRORS[key].format(**placeholders),
+        translation_domain=DOMAIN,
+        translation_key=key,
+        translation_placeholders=placeholders,
+    )
+
 
 # Exports are confined to this subdirectory below the HA config dir
 EXPORT_SUBDIR = DOMAIN
@@ -208,15 +228,11 @@ async def _handle_export_config(hass: HomeAssistant, call: ServiceCall) -> None:
                 _write_export_file, path_str, config_dir, data
             )
         except (OSError, yaml.YAMLError) as err:
-            _LOGGER.error("Export failed: %s", err)
-            return
+            raise _file_error("export_failed", error=err) from err
         if written is None:
-            _LOGGER.error(
-                "Export rejected: path '%s' must be a YAML file inside '%s'",
-                path_str,
-                Path(config_dir) / EXPORT_SUBDIR,
+            raise _file_error(
+                "export_path", path=path_str, folder=Path(config_dir) / EXPORT_SUBDIR
             )
-            return
         _LOGGER.info("Configuration exported to %s", written)
         break
 
@@ -225,49 +241,33 @@ def _read_import_file(path_str: str, config_dir: str) -> Any:
     """Read the YAML file to import (executor).
 
     All filesystem access (resolve, exists, stat, read) runs here, in the
-    executor, never on the event loop. Raises _ImportRejected with the
-    message to log when the file is refused.
+    executor, never on the event loop. Raises ServiceValidationError when the
+    file is refused.
     """
     # Validate path to prevent path traversal attacks
     validated_path = _validate_config_path(path_str, config_dir)
     if validated_path is None:
-        raise _ImportRejected(
-            f"Import rejected: path '{path_str}' is outside allowed directories"
-        )
+        raise _file_error("import_path", path=path_str)
     if not validated_path.exists():
-        raise _ImportRejected(f"Import file not found: {validated_path}")
-    # Check file size before reading
+        raise _file_error("import_missing", path=validated_path)
     try:
-        file_size = validated_path.stat().st_size
-    except OSError as err:
-        raise _ImportRejected(f"Import failed: cannot stat file: {err}") from err
-    if file_size > MAX_IMPORT_FILE_SIZE:
-        raise _ImportRejected(
-            f"Import rejected: file too large ({file_size} bytes, "
-            f"max {MAX_IMPORT_FILE_SIZE})"
-        )
-    with open(validated_path, encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        # Check file size before reading
+        if validated_path.stat().st_size > MAX_IMPORT_FILE_SIZE:
+            raise _file_error("import_too_large", path=validated_path, limit="1 MB")
+        with open(validated_path, encoding="utf-8") as f:
+            return yaml.safe_load(f)
+    # ValueError: not a text file
+    except (OSError, ValueError, yaml.YAMLError) as err:
+        raise _file_error("import_unreadable", path=validated_path, error=err) from err
 
 
 async def _handle_import_config(hass: HomeAssistant, call: ServiceCall) -> None:
     """Handle import_config service call."""
     await _require_admin(hass, call)
-    path_str = call.data.get("path")
-    if not path_str:
-        _LOGGER.error("Import rejected: no path provided")
-        return
-
-    config_dir = hass.config.config_dir
-
-    try:
-        data = await hass.async_add_executor_job(_read_import_file, path_str, config_dir)
-    except _ImportRejected as err:
-        _LOGGER.error("%s", err)
-        return
-    except (OSError, yaml.YAMLError) as err:
-        _LOGGER.error("Import failed: could not read file: %s", err)
-        return
+    path_str = call.data["path"]
+    data = await hass.async_add_executor_job(
+        _read_import_file, path_str, hass.config.config_dir
+    )
 
     for entry_data in _get_entries(hass).values():
         try:
@@ -275,8 +275,7 @@ async def _handle_import_config(hass: HomeAssistant, call: ServiceCall) -> None:
                 data, entry_data.coordinator.executor.reset
             )
         except (ValueError, TypeError) as err:
-            _LOGGER.error("Import failed: invalid data format: %s", err)
-            return
+            raise _file_error("import_invalid", error=err) from err
         entry_data.coordinator.refresh_state_tracking()
         entry_data.coordinator.async_sync_entities()
         await entry_data.coordinator.async_request_refresh()

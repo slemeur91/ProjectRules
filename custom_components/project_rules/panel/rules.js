@@ -130,7 +130,7 @@ export const RulesMixin = (Base) => class extends Base {
         const badge = this._t("rule_safety_badge") + (r.manual_rearm ? " · " + this._t("rule_rearm_badge") : "");
         html += `<span class="rule-safety-badge" title="${this._esc(this._t("rule_safety"))}">${this._lucideIcon("shield", 12)}${this._esc(badge)}</span>`;
       }
-      if (r.notify) {
+      if ((r.notify || []).length) {
         html += `<span class="rule-notify-badge" title="${this._esc(this._t("rule_notify_badge"))}" aria-label="${this._esc(this._t("rule_notify_badge"))}">${this._lucideIcon("bell", 12)}</span>`;
       }
       html += this._renderRuleScenarios(r);
@@ -303,46 +303,6 @@ export const RulesMixin = (Base) => class extends Base {
     return html;
   }
 
-  _renderRuleNotify(rule) {
-    const rid = this._esc(rule.id);
-    const channels = (this._config.settings || {}).notification_channels || [];
-    const n = rule.notify || {};
-    const chosen = n.channels || [];
-    let html = `<div class="rule-conditions-label"><span>${this._lucideIcon("bell", 14)} ${this._t("rule_notify")}${this._hintToggle(rule.id, "rule_notify_hint")}</span></div>
-      ${this._hintPanel(rule.id, "rule_notify_hint")}`;
-    // Channels saved on the rule but deleted since: shown, to be removed
-    const known = new Set(channels.map(c => c.id));
-    const list = [...channels, ...chosen.filter(id => !known.has(id)).map(id => ({ id, name: id, missing: true }))];
-    if (!list.length) {
-      return html + `<div class="settings-hint">${this._esc(this._t("rule_notify_no_channel"))}</div>`;
-    }
-    const on = (f, dflt) => (n[f] === undefined ? dflt : !!n[f]);
-    html += `<div class="notify-block" data-rule-notify-block="${rid}">
-      <div class="multi-select">${list.map(c => `<button class="ms-item${chosen.includes(c.id) ? " selected" : ""}${c.missing ? " chip-error" : ""}" data-action="rule-notify-channel" data-rule="${rid}" data-channel="${this._esc(c.id)}">${this._esc(c.name)}</button>`).join("")}</div>
-      <div class="notify-moments">
-        <label><input type="checkbox" data-rule-notify="on_start" data-id="${rid}" ${on("on_start", true) ? "checked" : ""}> ${this._t("rule_notify_on_start")}</label>
-        <label><input type="checkbox" data-rule-notify="on_end" data-id="${rid}" ${on("on_end", false) ? "checked" : ""}> ${this._t("rule_notify_on_end")}</label>
-      </div>
-      <div class="form-group"><label>${this._t("rule_notify_title")}</label><input type="text" maxlength="1000" data-rule-notify="title" data-id="${rid}" value="${this._esc(n.title || "")}" placeholder="{project}"></div>
-      <div class="form-group"><label>${this._t("rule_notify_message")}</label><textarea rows="2" maxlength="1000" data-rule-notify="message" data-id="${rid}">${this._esc(n.message || "")}</textarea></div>
-      <div class="form-group"><label>${this._t("rule_notify_message_end")}</label><textarea rows="2" maxlength="1000" data-rule-notify="message_end" data-id="${rid}">${this._esc(n.message_end || "")}</textarea></div>
-    </div>`;
-    return html;
-  }
-
-  // Notification as saved: null without channel or without moment
-  _notifyPayload(n) {
-    if (!n || !(n.channels || []).length) return null;
-    const onStart = n.on_start === undefined ? true : !!n.on_start;
-    const onEnd = !!n.on_end;
-    if (!onStart && !onEnd) return null;
-    return {
-      channels: [...n.channels], on_start: onStart, on_end: onEnd,
-      title: String(n.title || "").trim(), message: String(n.message || "").trim(),
-      message_end: String(n.message_end || "").trim(),
-    };
-  }
-
   _renderRuleAddForm() {
     let html = `<div class="inline-form mt-16">
       <div class="form-group">
@@ -502,6 +462,11 @@ export const RulesMixin = (Base) => class extends Base {
     if (incomplete !== null) {
       this._showToast(incomplete === "hold" ? this._t("hold_none") : this._t("action_incomplete").replace("{n}", incomplete + 1), true);
       this._focusEntityInput(ruleId, incomplete);
+      return;
+    }
+    const unsent = this._incompleteNotify(this._edRule(ruleId) || {});
+    if (unsent) {
+      this._showIncompleteNotify(this._edRule(ruleId), unsent);
       return;
     }
     const invalid = this._ruleEditorInvalid(ruleId);
@@ -696,14 +661,6 @@ export const RulesMixin = (Base) => class extends Base {
     if (rearmEl && !!rearmEl.checked !== !!r.manual_rearm) r.manual_rearm = !!rearmEl.checked;
     const chips = (action, attr) => [...root.querySelectorAll(`[data-action="${action}"][data-rule="${id}"].selected`)].map(el => el.dataset[attr]);
     r.scenario_ids = chips("rule-scenario-toggle", "scenario");
-    if (root.querySelector(`[data-rule-notify-block="${id}"]`)) {
-      const nf = (f) => root.querySelector(`[data-rule-notify="${f}"][data-id="${id}"]`);
-      r.notify = {
-        channels: chips("rule-notify-channel", "channel"),
-        on_start: !!nf("on_start").checked, on_end: !!nf("on_end").checked,
-        title: nf("title").value, message: nf("message").value, message_end: nf("message_end").value,
-      };
-    }
   }
 
   // True when the open rule's draft differs from the saved rule.

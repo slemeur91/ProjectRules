@@ -157,10 +157,10 @@ def _parse_conditions(raw: list[dict[str, Any]]) -> tuple[list[Condition], list[
     return conditions, errors
 
 
-def _unknown_channels(storage: RulesStorage, notify: dict[str, Any] | None) -> list[str]:
-    """Channels named by a notification that the settings do not define."""
+def _unknown_channels(storage: RulesStorage, notifications: list[dict[str, Any]]) -> list[str]:
+    """Channels named by notifications that the settings do not define."""
     known = {c["id"] for c in storage.notification_channels or []}
-    return [c for c in (notify or {}).get("channels", []) if c not in known]
+    return list(dict.fromkeys(c for n in notifications for c in n["channels"] if c not in known))
 
 
 def _parse_selection(
@@ -330,7 +330,7 @@ async def ws_project_update(
         connection.send_error(msg["id"], "not_found", f"Unknown scenario '{default}' in this project")
         return
     notify = parse_project_notify(msg["notify"]) if "notify" in msg else existing.notify
-    unknown = _unknown_channels(storage, notify)
+    unknown = _unknown_channels(storage, [notify] if notify else [])
     if unknown:
         connection.send_error(msg["id"], "unknown_channel", ", ".join(unknown))
         return
@@ -561,7 +561,7 @@ async def ws_rule_update(
     notify = parse_rule_notify(msg["notify"]) if "notify" in msg else existing.notify
     # A channel removed from the settings may stay named by a saved rule
     unknown = [c for c in _unknown_channels(storage, notify)
-               if c not in (existing.notify or {}).get("channels", [])]
+               if not any(c in n["channels"] for n in existing.notify)]
     if unknown:
         connection.send_error(msg["id"], "unknown_channel", ", ".join(unknown))
         return
@@ -1150,7 +1150,8 @@ def async_setup_api(
                 vol.Optional("manual_rearm"): bool,
                 vol.Optional("actions"): list,
                 vol.Optional("hold_ids"): list,
-                vol.Optional("notify"): vol.Any(None, dict),
+                # A single mapping: former format
+                vol.Optional("notify"): vol.Any(None, dict, [dict]),
             },
         ),
         (
@@ -1172,7 +1173,8 @@ def async_setup_api(
                 vol.Optional("manual_rearm"): bool,
                 vol.Optional("actions"): list,
                 vol.Optional("hold_ids"): list,
-                vol.Optional("notify"): vol.Any(None, dict),
+                # A single mapping: former format
+                vol.Optional("notify"): vol.Any(None, dict, [dict]),
             },
         ),
         (

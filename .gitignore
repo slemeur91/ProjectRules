@@ -50,6 +50,8 @@ htmlcov/
 .env.*
 
 # Local development
+/chauffage_import.json
+/prompt-coverautomatic.md
 CLAUDE.md
 TODO.md
 SECURITY_AUDIT.md

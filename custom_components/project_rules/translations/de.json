@@ -112,6 +112,27 @@
     },
     "starting": {
       "message": "Start läuft: Befehle werden erst 2 Minuten nach dem Start gesendet. Später erneut versuchen."
+    },
+    "export_path": {
+      "message": "Export abgelehnt: „{path}“ muss eine YAML-Datei in „{folder}“ sein."
+    },
+    "export_failed": {
+      "message": "Export fehlgeschlagen: {error}"
+    },
+    "import_path": {
+      "message": "Import abgelehnt: „{path}“ liegt außerhalb des Konfigurationsordners."
+    },
+    "import_missing": {
+      "message": "Import abgelehnt: „{path}“ nicht gefunden."
+    },
+    "import_too_large": {
+      "message": "Import abgelehnt: „{path}“ ist größer als {limit}."
+    },
+    "import_unreadable": {
+      "message": "Import abgelehnt: „{path}“ kann nicht gelesen werden: {error}"
+    },
+    "import_invalid": {
+      "message": "Import abgelehnt, nichts wurde geändert: {error}"
     }
   }
 }

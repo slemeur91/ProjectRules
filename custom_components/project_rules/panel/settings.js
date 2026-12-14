@@ -342,7 +342,7 @@ export const SettingsMixin = (Base) => class extends Base {
   /* ---------- Notification channels (saved at once) ---------- */
   _channelUses(id) {
     let n = 0;
-    for (const r of Object.values(this._config.rules || {})) if (r.notify && (r.notify.channels || []).includes(id)) n++;
+    for (const r of Object.values(this._config.rules || {})) n += (r.notify || []).filter(x => x.channels.includes(id)).length;
     for (const p of Object.values(this._config.projects || {})) if (p.notify && (p.notify.channels || []).includes(id)) n++;
     return n;
   }
@@ -392,14 +392,31 @@ export const SettingsMixin = (Base) => class extends Base {
       ${choices.length ? "" : `<div class="settings-hint">${this._esc(this._t("notify_nothing_" + f.kind))}</div>`}</div>`;
   }
 
-  _renderChannelPlayers(f) {
-    const players = f.players || [];
-    const left = this._channelChoices("player").filter(([id]) => !players.includes(id));
-    return `<div class="form-group"><label>${this._esc(this._t("notify_players"))}</label>
-      ${players.length ? `<div class="entity-picker channel-players">${players.map(id => `<span class="entity-chip" title="${this._esc(id)}">${this._esc(this._haEntityName(id))}${this._hass?.states?.[id] ? "" : ` (${this._esc(this._t("target_missing"))})`}
-        <button data-action="channel-player-remove" data-id="${this._esc(id)}" aria-label="${this._esc(this._t("entity_remove") + " " + this._haEntityName(id))}">&#10005;</button></span>`).join("")}</div>` : ""}
-      <select data-channel-player><option value="">${this._esc(this._t(left.length || players.length ? "notify_player_add" : "notify_nothing_player"))}</option>
+  // Entities of a channel: chips, then the list of those that can be added.
+  // key: field of the form ("targets", "players"); kind: see _channelChoices
+  _renderChannelEntities(f, key, kind, labels) {
+    const ids = f[key] || [];
+    const left = this._channelChoices(kind).filter(([id]) => !ids.includes(id));
+    return `<div class="form-group"><label>${this._esc(this._t(labels.title))}</label>
+      ${ids.length ? `<div class="entity-picker channel-players">${ids.map(id => `<span class="entity-chip" title="${this._esc(id)}">${this._esc(this._haEntityName(id))}${this._hass?.states?.[id] ? "" : ` (${this._esc(this._t("target_missing"))})`}
+        <button data-action="channel-entity-remove" data-key="${key}" data-id="${this._esc(id)}" aria-label="${this._esc(this._t("entity_remove") + " " + this._haEntityName(id))}">&#10005;</button></span>`).join("")}</div>` : ""}
+      <select data-channel-entity="${key}" aria-label="${this._esc(this._t(labels.title))}"><option value="">${this._esc(this._t(left.length || ids.length ? labels.add : labels.nothing))}</option>
         ${left.map(([id, name]) => `<option value="${this._esc(id)}">${this._esc(name)}</option>`).join("")}</select></div>`;
+  }
+
+  // Entities of a "notify entity" channel (a former version saved only one)
+  _channelTargets(c) {
+    return (c.targets || []).length ? c.targets : [c.target];
+  }
+
+  // Target shown in the list, with what Home Assistant no longer knows
+  _renderChannelSummary(c) {
+    const gone = ` <span class="entity-hint-missing">(${this._esc(this._t("command_unavailable"))})</span>`;
+    if (c.kind === "entity") {
+      return this._channelTargets(c).map(id => this._esc(this._haEntityName(id)) + (this._channelTargetKnown(c.kind, id) ? "" : gone)).join(", ");
+    }
+    const players = (c.players || []).length ? " → " + c.players.map(id => this._haEntityName(id)).join(", ") : "";
+    return this._esc(c.target + players) + (this._channelTargetKnown(c.kind, c.target) ? "" : gone);
   }
 
   _renderChannels(hintIntro) {
@@ -411,7 +428,7 @@ export const SettingsMixin = (Base) => class extends Base {
       const uses = this._channelUses(c.id);
       body += `<div class="channel-row">
         <div class="channel-main"><strong>${this._esc(c.name)}</strong>
-          <div class="channel-target">${this._esc(this._t("notify_kind_" + c.kind))} · ${this._esc(c.target)}${(c.players || []).length ? " → " + this._esc(c.players.map(id => this._haEntityName(id)).join(", ")) : ""}${this._channelTargetKnown(c.kind, c.target) ? "" : ` <span class="entity-hint-missing">(${this._esc(this._t("command_unavailable"))})</span>`}${uses ? " · " + this._esc(this._t("notify_channel_used").replace("{n}", uses)) : ""}</div></div>
+          <div class="channel-target">${this._esc(this._t("notify_kind_" + c.kind))} · ${this._renderChannelSummary(c)}${uses ? " · " + this._esc(this._t("notify_channel_used").replace("{n}", uses)) : ""}</div></div>
         ${f && f.id === c.id ? "" : this._renderChannelTest(c.id)}
         <button class="btn-icon" data-action="channel-edit" data-id="${this._esc(c.id)}" title="${this._esc(this._t("edit"))}">${this._lucideIcon("pencil", 16)}</button>
         <button class="btn-icon" data-action="channel-delete" data-id="${this._esc(c.id)}" title="${this._esc(this._t("delete"))}">&#10005;</button>
@@ -423,8 +440,8 @@ export const SettingsMixin = (Base) => class extends Base {
         <div class="form-group"><label>${this._esc(this._t("name"))}</label><input type="text" data-channel-field="name" value="${this._esc(f.name)}"></div>
         <div class="form-group"><label>${this._esc(this._t("notify_channel_kind"))}</label><select data-channel-field="kind">${CHANNEL_KINDS.map(opt).join("")}</select>
           <div class="settings-hint">${this._esc(this._t("notify_hint_" + f.kind))}</div></div>
-        ${this._renderChannelTarget(f)}
-        ${f.kind === "tts" ? this._renderChannelPlayers(f) : ""}
+        ${f.kind === "entity" ? this._renderChannelEntities(f, "targets", "entity", { title: "notify_targets", add: "notify_target_add", nothing: "notify_nothing_entity" }) : this._renderChannelTarget(f)}
+        ${f.kind === "tts" ? this._renderChannelEntities(f, "players", "player", { title: "notify_players", add: "notify_player_add", nothing: "notify_nothing_player" }) : ""}
         ${f.kind === "script" ? `<div class="form-group"><label>${this._esc(this._t("notify_title_var"))}</label><input type="text" data-channel-field="title_var" value="${this._esc(f.title_var || "")}"></div>
         <div class="form-group"><label>${this._esc(this._t("notify_message_var"))}</label><input type="text" data-channel-field="message_var" value="${this._esc(f.message_var || "message")}"></div>` : ""}
         <div class="form-group"><label>${this._esc(this._t(f.kind === "service" ? "notify_data" : "notify_data_extra"))}</label>
@@ -461,7 +478,7 @@ export const SettingsMixin = (Base) => class extends Base {
   _onChannelEdit(id) {
     const c = ((this._config.settings || {}).notification_channels || []).find(x => x.id === id);
     if (!c) return;
-    this._showChannelForm({ title_var: "", message_var: "message", ...c, players: [...(c.players || [])], data_yaml: dumpYaml(c.data) });
+    this._showChannelForm({ title_var: "", message_var: "message", ...c, targets: c.kind === "entity" ? [...this._channelTargets(c)] : [], players: [...(c.players || [])], data_yaml: dumpYaml(c.data) });
   }
 
   // Another kind: the target and the data of the former one make no sense
@@ -471,19 +488,21 @@ export const SettingsMixin = (Base) => class extends Base {
     const f = this._channelForm;
     if (f.kind === before) return;
     f.target = "";
+    f.targets = [];
     // Nothing is sent but the data: start with the texts in place
     if (f.kind === "service" && !f.data_yaml.trim()) f.data_yaml = SERVICE_DATA;
     else if (f.data_yaml.trim() === SERVICE_DATA) f.data_yaml = "";
     this._showChannelForm(f);
   }
 
-  _onChannelPlayer(id, add) {
+  _onChannelEntity(key, id, add) {
     this._syncChannelForm();
     const f = this._channelForm;
     if (!f || !id) return;
-    f.players = (f.players || []).filter(p => p !== id);
-    if (add) f.players.push(id);
+    f[key] = (f[key] || []).filter(p => p !== id);
+    if (add) f[key].push(id);
     this._render();
+    this.shadowRoot.querySelector(`[data-channel-entity="${key}"]`)?.focus();
   }
 
   async _saveChannels(channels) {
@@ -504,11 +523,13 @@ export const SettingsMixin = (Base) => class extends Base {
   async _onChannelSave() {
     this._syncChannelForm();
     const f = this._channelForm;
-    const name = String(f.name || "").trim(), target = String(f.target || "").trim();
+    const name = String(f.name || "").trim(), target = f.kind === "entity" ? (f.targets || [])[0] || "" : String(f.target || "").trim();
+    if (name && !target && f.kind === "entity") { this._showToast(this._t("notify_target_required"), true); return; }
     if (!name || !target) { this._showToast(this._t("error_invalid_format"), true); return; }
     if (f.kind === "tts" && !(f.players || []).length) { this._showToast(this._t("notify_player_required"), true); return; }
     // The YAML text is parsed by the server
     const channel = { id: f.id || ("ch_" + Date.now().toString(36)), name, kind: f.kind, target, data_yaml: f.data_yaml || "" };
+    if (f.kind === "entity") channel.targets = f.targets;
     if (f.kind === "tts") channel.players = f.players;
     if (f.kind === "script") {
       channel.title_var = String(f.title_var || "").trim();

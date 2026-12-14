@@ -12,10 +12,35 @@ les commandes de cette règle.
 > d'alarme.
 
 Le [wiki](https://github.com/slemeur91/ProjectRules/wiki) détaille chaque partie de
-l'intégration (sources dans le dossier `wiki/`).
+l'intégration.
 
 Les captures montrent deux projets de chauffage dans un panneau de test, avec
 des états d'entités simulés.
+
+## Installation
+
+Il faut Home Assistant 2026.3.0 ou plus récent.
+
+**Avec HACS** :
+
+1. Dans HACS, ouvrez le menu ⋮ puis **Dépôts personnalisés**.
+2. Ajoutez `https://github.com/slemeur91/ProjectRules` avec le type
+   **Intégration**.
+3. Cherchez « Project Rules », téléchargez-la, puis redémarrez Home Assistant.
+
+**À la main** : copiez le dossier `custom_components/project_rules` du dépôt
+dans `<config>/custom_components/`, puis redémarrez Home Assistant.
+
+**Ensuite** :
+
+1. Ouvrez **Paramètres › Appareils et services › Ajouter une intégration** et
+   choisissez « Project Rules ». Il n'y a rien à configurer.
+2. Ouvrez **Project Rules** dans la barre latérale (visible par les
+   administrateurs) et créez un premier projet.
+
+Après une mise à jour, redémarrez Home Assistant puis rechargez la page du
+panneau. Pour désinstaller, supprimez d'abord l'intégration dans **Appareils et
+services**, puis ses fichiers (avec HACS ou à la main).
 
 ## Projets
 
@@ -163,9 +188,12 @@ temperature: "{{ states('input_number.chauffage_consigne_confort_etage') }}"
   rien.
 - Après un redémarrage ou un import, la valeur du moment sert de point de
   départ : seul un changement ultérieur renvoie les commandes.
-- Un modèle en erreur (entité absente, calcul impossible) compte comme un échec
-  de la commande, avec les nouveaux essais habituels. Un modèle ne peut pas non
-  plus produire `entity_id` ni les autres clés de cible.
+- Si l'entité lue est indisponible, inconnue ou absente, **rien n'est envoyé** :
+  la cible garde sa dernière valeur, et la commande part au retour de l'entité
+  si la valeur a changé ou n'avait pas encore été envoyée.
+- Un modèle en erreur (calcul impossible) compte comme un échec de la commande,
+  avec les nouveaux essais habituels ; elle est ensuite renvoyée dès que la
+  valeur change. Un modèle ne peut pas non plus produire `entity_id` ni les autres clés de cible.
 
 La liste des règles affiche leurs entités, en vert là où la règle l'emporte,
 ainsi que les attentes, les échecs et le bouton « Réarmer ».
@@ -230,6 +258,10 @@ ce que les commandes devaient donner :
 | Autre valeur | Changement manuel : la cible est mise en pause |
 | Retour d'« indisponible » dans un autre état | Commandes renvoyées, sans pause |
 | Changement plus tard, alors que l'état avait été confirmé | Changement manuel : pause |
+
+Une valeur arrondie au pas de l'appareil (19,3 °C affiché 19,5 °C) n'est pas un
+changement manuel. Une lumière avec une `transition` est vérifiée après la fin
+de celle-ci.
 
 Pendant une pause, la règle gagnante est suivie sans rien envoyer. La pause
 finit, selon le mode choisi (par défaut le premier des deux : 60 min ou
@@ -300,7 +332,7 @@ Les **canaux** se définissent une seule fois dans Paramètres › Notifications
 | Type | Cible | Appel |
 |---|---|---|
 | Service notify | `notify.xxx` (téléphone, mail, Telegram, Alexa Media Player…) | Ce service, avec `title` et `message` |
-| Entité notify | `notify.xxx` (entité) | `notify.send_message` |
+| Entité notify | Une ou plusieurs entités `notify.xxx` | `notify.send_message` |
 | Vocal : enceinte | Un moteur `tts.xxx` et une ou plusieurs enceintes `media_player.xxx` | `tts.speak` |
 | Vocal : satellite Assist | `assist_satellite.xxx` | `assist_satellite.announce` |
 | Script | `script.xxx` | `script.turn_on` avec le titre et le message dans les variables choisies |
@@ -319,14 +351,20 @@ projets sans conflit de cibles.
   cible ni le message du canal. Pour un script, ce sont des variables en plus.
 - Pour « Autre service », rien n'est ajouté aux données : placez-y
   `{title}` et `{message}`.
+- **Mails** : les adresses se définissent dans l'intégration SMTP de Home
+  Assistant, où chaque destinataire devient une entité `notify.xxx`. Un canal
+  « Entité notify » peut écrire à une ou plusieurs d'entre elles.
 - **Tester** envoie tout de suite un message d'essai par le canal, tel qu'il est
   enregistré, et affiche le résultat.
 - Une entité absente ou indisponible est inscrite en échec au journal.
 
-- **Règle** (section « Notification » de l'éditeur) : envoi quand la règle
+- **Règle** (section « Notifications » de l'éditeur) : envoi quand la règle
   commence à agir (elle l'emporte sur au moins une de ses entités, ou, sans
   entité, quand ses conditions sont remplies) et/ou quand elle s'arrête.
   Textes possibles : `{project}`, `{scenario}`, `{rule}`, `{targets}`.
+- Une règle peut avoir plusieurs notifications, chacune avec ses textes, ses
+  moments (début, fin) et une ou plusieurs destinations, qui reçoivent toutes
+  les mêmes textes.
 - **Projet** (carte « Choix du scénario ») : envoi à chaque changement de
   scénario, automatique ou à la main. Textes possibles : `{project}`,
   `{scenario}`, `{previous}`.
@@ -347,7 +385,8 @@ projets sans conflit de cibles.
 L'export contient toute la configuration et l'import la remplace entièrement.
 Si deux projets utilisent la même entité, ou si le fichier est incohérent
 (projet inconnu, nom en double, projet sans scénario, action invalide), tout l'import est refusé
-et rien n'est modifié.
+et rien n'est modifié. Un import ou un export refusé affiche la raison, aussi
+avec les services `project_rules.import_config` et `project_rules.export_config`.
 
 ### Anciennes configurations
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.const import STATE_UNAVAILABLE
@@ -18,6 +19,7 @@ from . import i18n
 from .commands import render_data
 from .const import LOG_EVENT_NOTIFY, NAME
 from .models import (
+    NOTIFY_KIND_ENTITY,
     NOTIFY_KIND_NOTIFY,
     NOTIFY_KIND_SATELLITE,
     NOTIFY_KIND_SERVICE,
@@ -134,6 +136,10 @@ class Notifier:
         """Call the service of a channel: why it failed, None when it worked."""
         if missing := self._missing(channel):
             return f"{missing} not available"
+        # The others still get the message, the log tells who did not
+        absent = [e for e in channel.targets if not self._available(e)]
+        if absent:
+            channel = replace(channel, targets=[e for e in channel.targets if e not in absent])
         try:
             # Templates first: the title and the message are never run as one
             extra = fill(
@@ -156,7 +162,11 @@ class Notifier:
             return "no answer"
         except Exception as err:  # noqa: BLE001 -- reported in the log
             return str(err) or type(err).__name__
-        return None
+        return f"{', '.join(absent)} not available (sent to the others)" if absent else None
+
+    def _available(self, entity_id: str) -> bool:
+        state = self._hass.states.get(entity_id)
+        return state is not None and state.state != STATE_UNAVAILABLE
 
     def _missing(self, channel: NotifyChannel) -> str | None:
         """Entity without which nothing is sent.
@@ -164,15 +174,14 @@ class Notifier:
         Home Assistant skips it without any error: the log would tell the
         notification was sent.
         """
-        def available(entity_id: str) -> bool:
-            state = self._hass.states.get(entity_id)
-            return state is not None and state.state != STATE_UNAVAILABLE
-
         if channel.kind in (NOTIFY_KIND_NOTIFY, NOTIFY_KIND_SERVICE):
             return None
-        if not available(channel.target):
+        if channel.kind == NOTIFY_KIND_ENTITY:
+            found = any(map(self._available, channel.targets))
+            return None if found else ", ".join(channel.targets)
+        if not self._available(channel.target):
             return channel.target
-        if channel.players and not any(map(available, channel.players)):
+        if channel.players and not any(map(self._available, channel.players)):
             return ", ".join(channel.players)
         return None
 

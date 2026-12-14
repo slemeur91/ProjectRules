@@ -121,6 +121,11 @@ export const EventsMixin = (Base) => class extends Base {
       case "action-up":
       case "action-down":
       case "entity-remove": this._onActionButton(action, actionEl); break;
+      case "notify-add":
+      case "notify-toggle":
+      case "notify-duplicate":
+      case "notify-delete":
+      case "notify-channel": this._onNotifyButton(action, actionEl); break;
       case "rule-execute": this._onRuleExecute(actionEl.dataset.id); break;
       case "target-rearm": this._onTargetRearm(actionEl.dataset.id); break;
       case "target-resume": this._onTargetResume(actionEl.dataset.id); break;
@@ -185,7 +190,6 @@ export const EventsMixin = (Base) => class extends Base {
       case "sel-save": this._onSelSave(); break;
       case "proj-notify-channel": actionEl.classList.toggle("selected"); break;
       case "proj-notify-save": this._onProjNotifySave(); break;
-      case "rule-notify-channel":
       case "rule-scenario-toggle":
         actionEl.classList.toggle("selected");
         this._syncRuleDraftFromDom();
@@ -219,11 +223,11 @@ export const EventsMixin = (Base) => class extends Base {
       case "scenario-delete": this._onScenarioDelete(actionEl.dataset.id); break;
       case "scenario-icon-pick": this._onScenarioIconPick(actionEl); break;
       case "settings-save": this._onSettingsSave(); break;
-      case "channel-add": this._channelForm = { id: "", name: "", kind: "notify", target: "", title_var: "title", message_var: "message", players: [], data_yaml: "" }; this._render(); break;
+      case "channel-add": this._channelForm = { id: "", name: "", kind: "notify", target: "", title_var: "title", message_var: "message", targets: [], players: [], data_yaml: "" }; this._render(); break;
       case "channel-edit": this._onChannelEdit(actionEl.dataset.id); break;
       case "channel-cancel": this._channelForm = null; this._render(); break;
       case "channel-save": this._onChannelSave(); break;
-      case "channel-player-remove": this._onChannelPlayer(actionEl.dataset.id, false); break;
+      case "channel-entity-remove": this._onChannelEntity(actionEl.dataset.key, actionEl.dataset.id, false); break;
       case "channel-test": this._onChannelTest(actionEl.dataset.id); break;
       case "channel-delete": this._onChannelDelete(actionEl.dataset.id); break;
       case "backup-export": this._onBackupExportClick(); break;
@@ -277,8 +281,8 @@ export const EventsMixin = (Base) => class extends Base {
       this._onChannelKind();
       return;
     }
-    if (el.matches("[data-channel-player]")) {
-      this._onChannelPlayer(el.value, true);
+    if (el.matches("[data-channel-entity]")) {
+      this._onChannelEntity(el.dataset.channelEntity, el.value, true);
       return;
     }
 
@@ -289,6 +293,10 @@ export const EventsMixin = (Base) => class extends Base {
     }
     if (el.matches('[data-action="entity-add"]')) {
       if (el.isConnected) this._onEntityAdd(el);
+      return;
+    }
+    if (el.matches('[data-action="notify-moment"]')) {
+      this._onNotifyMoment(el);
       return;
     }
     if (el.matches('[data-action="action-service"]')) {
@@ -442,6 +450,7 @@ export const EventsMixin = (Base) => class extends Base {
 
     if (el.matches('[data-action="action-field"]')) { this._onActionField(el); return; }
     if (el.matches('[data-action="action-yaml"]')) { this._onActionYaml(el); return; }
+    if (el.matches('[data-action="notify-text"]')) { this._onNotifyText(el); return; }
 
     // Rule editor fields kept only in the DOM: mirror them into the draft
     if (el.matches('[data-action="rule-field"]')) {

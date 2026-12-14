@@ -33,12 +33,32 @@
 - Choix automatique du scénario par projet : lignes ordonnées « Si
   conditions → scénario », scénario par défaut, mode Manuel/Automatique. Un
   choix à la main reste actif jusqu'au prochain changement automatique.
+- Actions : rien n'est envoyé quand l'entité lue par un modèle est
+  indisponible ; la commande part à son retour. Avant, le texte
+  « unavailable » était envoyé et, après l'échec, la consigne pouvait ne plus
+  jamais être renvoyée.
+- Vérification : une consigne arrondie par l'appareil à son pas de réglage, ou
+  une lumière dont la transition n'est pas finie, ne met plus la cible en pause.
+- Services `import_config` et `export_config` : un échec est signalé à celui qui
+  les appelle, avec la raison, au lieu d'être seulement inscrit dans les
+  journaux.
+- Vérification : une lumière réglée à une luminosité de 0 est attendue éteinte.
+- README : section « Installation ».
+- Onglet Projets : le scénario actif et les scénarios affichés suivent les
+  changements automatiques sans changer d'onglet.
 - Notifications : nouveaux types de canaux, « Vocal : enceinte »
   (`tts.speak`, sur une ou plusieurs enceintes), « Vocal : satellite Assist »
   (`assist_satellite.announce`) et « Autre service » (n'importe quel service,
   avec les textes `{title}` et `{message}`). Données supplémentaires en YAML
   pour tous les types. Le formulaire liste les services et les entités
   disponibles, et signale un canal dont la cible n'existe plus.
+- Règles : plusieurs notifications par règle, chacune avec ses textes, ses
+  moments et une ou plusieurs destinations ; on peut les dupliquer et les
+  replier. Une notification sans destination ou sans moment est signalée au
+  lieu d'être ignorée. La notification des règles existantes est conservée.
+- Notifications : un canal « Entité notify » accepte plusieurs entités, par
+  exemple plusieurs destinataires de mail. Si l'une est indisponible, les
+  autres reçoivent le message et le journal le signale.
 - Notifications : bouton « Tester » sur chaque canal, qui envoie un message
   d'essai et affiche le résultat.
 - Notifications : une entité absente ou indisponible est inscrite en échec au
@@ -94,4 +114,5 @@
 - Éditeur de règle : bouton « Annuler » (abandonne les modifications, avec
   confirmation, et referme la règle) ; « Exécuter maintenant » passe à gauche,
   à l'écart. La flèche des suggestions d'entités est masquée.
-- Documentation : wiki (dossier `wiki/`) tiré du README, une page par sujet, avec des captures d'écran du panneau (`wiki/images/`), dont une partie est copiée dans `images/` pour le README.
+- Documentation : wiki tiré du README, une page par sujet, avec des captures
+  d'écran du panneau, dont une partie figure aussi dans le README (`images/`).

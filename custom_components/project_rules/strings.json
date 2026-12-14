@@ -112,6 +112,27 @@
     },
     "starting": {
       "message": "Startup in progress: commands are only sent 2 minutes after startup. Try again later."
+    },
+    "export_path": {
+      "message": "Export refused: \"{path}\" must be a YAML file inside \"{folder}\"."
+    },
+    "export_failed": {
+      "message": "Export failed: {error}"
+    },
+    "import_path": {
+      "message": "Import refused: \"{path}\" is outside the configuration folder."
+    },
+    "import_missing": {
+      "message": "Import refused: \"{path}\" not found."
+    },
+    "import_too_large": {
+      "message": "Import refused: \"{path}\" is larger than {limit}."
+    },
+    "import_unreadable": {
+      "message": "Import refused: \"{path}\" cannot be read: {error}"
+    },
+    "import_invalid": {
+      "message": "Import refused, nothing was changed: {error}"
     }
   }
 }

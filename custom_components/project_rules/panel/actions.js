@@ -394,6 +394,10 @@ export const ActionsMixin = (Base) => class extends Base {
       const rule = (this._config.rules || {})[el.dataset.ruleLive];
       if (rule) el.innerHTML = this._renderRuleLive(rule);
     }
+    for (const el of this.shadowRoot.querySelectorAll("[data-project-active]")) {
+      const project = (this._config.projects || {})[el.dataset.projectActive];
+      if (project) el.innerHTML = this._renderActiveScenario(project);
+    }
   }
 
   // "HH:MM" of an ISO time, in the time zone of Home Assistant

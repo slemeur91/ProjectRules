@@ -6,7 +6,8 @@ becomes one command, whose target is added by Project Rules itself: naming anyth
 else in the data is refused, so a rule cannot act outside its project.
 
 A data value may be a template, e.g. "{{ states('input_number.consigne') }}":
-it is rendered right before each sending.
+it is rendered right before each sending, and nothing is sent while it gives
+"unavailable" or "unknown" (the entity it reads has no value for now).
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import jinja2
 import yaml
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import valid_entity_id
 from homeassistant.exceptions import TemplateError
 from homeassistant.helpers.service import async_get_all_descriptions
@@ -42,6 +44,10 @@ _TEMPLATE_MARKS = ("{{", "{%", "{#")
 # Syntax check only: the filters and functions of Home Assistant are known
 # when the template is rendered
 _SYNTAX = jinja2.Environment()
+
+
+class ValueNotReady(ValueError):
+    """A template gives no usable value for now (its entity is unavailable)."""
 
 
 def is_template(value: Any) -> bool:
@@ -105,32 +111,43 @@ def _check_rendered(value: Any) -> None:
             _check_rendered(item)
 
 
-def render_data(hass: HomeAssistant, value: Any, *, targets: bool = False) -> Any:
+def render_data(
+    hass: HomeAssistant, value: Any, *, targets: bool = False, ready: bool = False
+) -> Any:
     """Data with its templates rendered (ValueError when one fails).
 
     A rendered text is turned into a number, list... when it reads as one
     ("20.5" -> 20.5), as in the actions of Home Assistant.
+    ready: ValueNotReady when a template gives "unavailable" or "unknown".
     """
     if isinstance(value, dict):
-        return {key: render_data(hass, item, targets=targets) for key, item in value.items()}
+        return {
+            key: render_data(hass, item, targets=targets, ready=ready)
+            for key, item in value.items()
+        }
     if isinstance(value, list):
-        return [render_data(hass, item, targets=targets) for item in value]
+        return [render_data(hass, item, targets=targets, ready=ready) for item in value]
     if not is_template(value):
         return value
     try:
         result = Template(value, hass).async_render(parse_result=True)
     except TemplateError as err:
         raise ValueError(f"template {value!r}: {err}") from err
+    if ready and isinstance(result, str) and result.strip() in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        raise ValueNotReady(f"template {value!r}: {result.strip()}")
     if not targets:
         _check_rendered(result)
     return result
 
 
 def render_command(hass: HomeAssistant, command: Command) -> Command:
-    """Command as it is sent now (ValueError when a template fails)."""
+    """Command as it is sent now (ValueError when a template fails).
+
+    ValueNotReady when a template has no value for now.
+    """
     if not has_templates(command.data):
         return command
-    return Command(command.service, render_data(hass, command.data))
+    return Command(command.service, render_data(hass, command.data, ready=True))
 
 
 def template_entities(hass: HomeAssistant, value: Any) -> set[str]:

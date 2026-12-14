@@ -389,26 +389,26 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
                 self._notify_rule(rule, False, rule.target_ids)
 
     def _notify_rule(self, rule: Rule, started: bool, targets: list[str]) -> None:
-        notify = rule.notify
-        if not notify or not notify["on_start" if started else "on_end"]:
+        notifications = [n for n in rule.notify if n["on_start" if started else "on_end"]]
+        if not notifications:
             return
         project = self.storage.projects.get(rule.project_id)
         scenario = self.storage.scenarios.get(self.storage.active_scenario_of(rule.project_id) or "")
-        message = notify["message"] if started else (notify["message_end"] or notify["message"])
-        if not message:
-            message = default_text(self, "notify_rule_start" if started else "notify_rule_end")
-        self.notifier.send(
-            notify["channels"],
-            notify["title"] or default_text(self, "notify_title"),
-            message,
-            {
-                "project": project.name if project else "",
-                "scenario": scenario.name if scenario else "",
-                "rule": rule.name,
-                "targets": self.notifier.entity_names(targets),
-            },
-            {"rule_id": rule.id, "rule_name": rule.name, "moment": "start" if started else "end"},
-        )
+        values = {
+            "project": project.name if project else "",
+            "scenario": scenario.name if scenario else "",
+            "rule": rule.name,
+            "targets": self.notifier.entity_names(targets),
+        }
+        for notify in notifications:
+            message = notify["message"] if started else (notify["message_end"] or notify["message"])
+            self.notifier.send(
+                notify["channels"],
+                notify["title"] or default_text(self, "notify_title"),
+                message or default_text(self, "notify_rule_start" if started else "notify_rule_end"),
+                values,
+                {"rule_id": rule.id, "rule_name": rule.name, "moment": "start" if started else "end"},
+            )
 
     def _empty_result(self) -> dict[str, Any]:
         """Result of a cycle without any target."""

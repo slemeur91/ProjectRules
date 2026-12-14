@@ -4,7 +4,8 @@ The commands of a rule are sent once to a target, when the rule starts to
 win it. While the same rule keeps winning nothing is sent again, so manual
 changes are respected -- except when a template of the data now gives
 another value (e.g. a setpoint read from an input_number): the commands are
-then sent again. Nothing is sent when no rule wins any more.
+then sent again. Nothing is sent when no rule wins any more, nor while a
+template has no value (its entity is unavailable): sent once it has one.
 
 Each target has at most one job. A new winner supersedes the job: the
 command being sent is awaited (it may already have taken effect), the
@@ -35,6 +36,7 @@ from homeassistant.util import dt as dt_util
 
 from .commands import (
     Command,
+    ValueNotReady,
     async_service_problem,
     has_templates,
     render_command,
@@ -51,7 +53,7 @@ from .const import (
     PAUSED_TARGETS_KEY,
 )
 from .models import RuleMatch
-from .verify import Check, expected_checks, mismatches, value_of
+from .verify import Check, expected_checks, mismatches, transition_time, value_of
 
 if TYPE_CHECKING:
     from .coordinator import RulesCoordinator
@@ -69,6 +71,8 @@ MAX_RESENDS = 2
 
 STATUS_RUNNING = "running"
 STATUS_WAITING = "waiting"
+# A template of the data has no value for now
+STATUS_VALUE_WAITING = "value_waiting"
 STATUS_RETRY = "retry"
 STATUS_FAILED = "failed"
 STATUS_PAUSED = "paused"
@@ -110,6 +114,9 @@ class Job:
     context: Context = field(default_factory=Context)
     # Commands as sent (templates rendered), in order
     sent: list[Command] = field(default_factory=list)
+    # Every command rendered at the last attempt (None: no template, or one
+    # fails): once failed, sent again only when a value changes
+    rendered: list[Command] | None = None
     # Ends a wait (superseded, or state change of the target)
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     # Sending again commands found not applied (count)
@@ -380,11 +387,18 @@ class CommandExecutor:
 
     def _check_values(self, target_id: str, rule_id: str) -> None:
         """Same winner: send again when a template now gives another value."""
-        if target_id in self._jobs or self._handled.get(target_id) != rule_id:
+        job = self._jobs.get(target_id)
+        if job is not None:
+            self._check_stopped_job(job)
+            return
+        if self._handled.get(target_id) != rule_id:
             return
         now = self._rendered(rule_id, target_id)
         if now is None:
-            self._sent.pop(target_id, None)
+            if not any(has_templates(c.data) for c in self.commands_for(rule_id, target_id)):
+                self._sent.pop(target_id, None)
+            # No value for now: the last one sent stays the reference, so
+            # another value is sent when the template works again
             return
         previous = self._sent.get(target_id)
         if previous is None or previous[0] != rule_id:
@@ -395,6 +409,19 @@ class CommandExecutor:
         if now != previous[1]:
             self._log(target_id, rule_id, "value_changed", now)
             self._start(target_id, rule_id)
+
+    def _check_stopped_job(self, job: Job) -> None:
+        """Start again a job without value, or failed, when its values change."""
+        if job.status not in (STATUS_VALUE_WAITING, STATUS_FAILED):
+            return
+        edited = self.commands_for(job.rule_id, job.target_id) != job.commands
+        now = self._rendered(job.rule_id, job.target_id)
+        if job.status == STATUS_VALUE_WAITING:
+            again = edited or now is not None
+        else:
+            again = not edited and now is not None and now != job.rendered
+        if again:
+            self._start(job.target_id, job.rule_id, resends=job.resends)
 
     def template_entities(self) -> set[str]:
         """Entities read by the templates of the actions (to follow their changes)."""
@@ -500,7 +527,9 @@ class CommandExecutor:
         self._watches[target_id] = watch
         self._track(target_id)
         watch.cancel_timer = async_call_later(
-            self._coordinator.hass, self._storage.verify_delay,
+            self._coordinator.hass,
+            # A light still dimming is not a manual change
+            self._storage.verify_delay + transition_time(job.sent),
             callback(lambda _now: self._verify(target_id, watch)),
         )
 
@@ -748,6 +777,7 @@ class CommandExecutor:
             await asyncio.wait({previous})
         while await self._async_ready(job):
             command = job.commands[job.index]
+            job.rendered = self._rendered(job.rule_id, job.target_id)
             try:
                 error = await async_service_problem(self._coordinator.hass, command.service)
             except Exception as err:  # noqa: BLE001 -- descriptions unreadable: not sent
@@ -758,6 +788,12 @@ class CommandExecutor:
             if error is None:
                 try:
                     sent = render_command(self._coordinator.hass, command)
+                except ValueNotReady:
+                    # Kept in _jobs: started again by _check_values once the
+                    # value is known (its entities are followed)
+                    self._log(job.target_id, job.rule_id, "command_value_waiting", [command])
+                    self._set_status(job, STATUS_VALUE_WAITING)
+                    return
                 except ValueError as err:
                     error = f"{command.service}: {err}"
             if error is None:

@@ -197,7 +197,7 @@ export class PanelCore extends HTMLElement {
     // Dedicated WebSocket subscription (no bus event, so nothing is written
     // to the recorder database on every update cycle).
     const pending = this._hass.connection.subscribeMessage(() => {
-      if (!this.isConnected || this._activeTab !== "rules" || !this._config) return;
+      if (!this.isConnected || !PROJECT_TABS.includes(this._activeTab) || !this._config) return;
       // Debounce 500 ms, but refresh at least every 3 s while events keep coming
       const now = Date.now();
       if (!this._eventDebounceStart) this._eventDebounceStart = now;
@@ -240,19 +240,24 @@ export class PanelCore extends HTMLElement {
   // Winning rules or commands changed: refresh the list, or only the live
   // parts of its rows while something is being edited.
   async _refreshLive() {
-    if (this._activeTab !== "rules" || this._dragRuleId) return;
+    if (!PROJECT_TABS.includes(this._activeTab) || this._dragRuleId) return;
     const epoch = this._cfgEpoch;
     try {
       const result = await this._ws("project_rules/config");
       // Outdated answer: configuration changed meanwhile
-      if (!result || epoch !== this._cfgEpoch || this._activeTab !== "rules" || this._dragRuleId) return;
+      if (!result || epoch !== this._cfgEpoch || !PROJECT_TABS.includes(this._activeTab) || this._dragRuleId) return;
       // A field in use (open drop-down list, text being typed) would be
       // rebuilt, closing the list: only the live parts change, the full
       // render waits until the focus leaves the field.
       const inUse = this._fieldInUse();
-      if (inUse || this._expandedRule || this._addingRule || this._confirmCallback || this._projectForm) {
+      if (inUse || this._expandedRule || this._addingRule || this._confirmCallback || this._projectForm
+        || this._addingScenario || this._editingScenario) {
         this._config.live_targets = result.live_targets;
         this._config.active_rules = result.active_rules;
+        for (const [id, p] of Object.entries(result.projects || {})) {
+          const own = (this._config.projects || {})[id];
+          if (own) own.active_scenario_id = p.active_scenario_id;
+        }
         this._patchLive();
         if (inUse) this._liveRenderPending = true;
         return;

@@ -83,13 +83,10 @@ export const ProjectsMixin = (Base) => class extends Base {
    * ============================================================ */
   _renderProjectList() {
     const iconBtn = (action, label, content) => `<button class="btn-icon" data-action="${action}" title="${this._esc(this._t(label))}" aria-label="${this._esc(this._t(label))}">${content}</button>`;
-    const scenarios = this._config.scenarios || {};
     const form = this._projectForm;
     let html = '<div class="project-list">';
     for (const project of this._sortedProjects()) {
       const open = project.id === this._projectId && !this._projectCollapsed;
-      const active = scenarios[project.active_scenario_id];
-      const activeOk = active && active.project_id === project.id;
       html += `<section class="project-section${open ? " open" : ""}${project.enabled ? "" : " off"}">
         <div class="project-head">
           <button class="project-head-main" data-action="project-toggle" data-id="${this._esc(project.id)}" aria-expanded="${open}">
@@ -99,7 +96,7 @@ export const ProjectsMixin = (Base) => class extends Base {
           </button>
           ${open ? iconBtn("project-edit-start", "project_edit", this._lucideIcon("pencil", 16)) + iconBtn("project-delete", "project_delete", "&#10005;") : ""}
           <span class="project-bar-end">
-            ${activeOk ? `<span class="scenario-badge" title="${this._esc(this._t("project_active_scenario"))}">${active.icon ? `<ha-icon icon="${this._esc(active.icon)}" class="scenario-badge-icon"></ha-icon>` : ""}${this._esc(active.name)}</span>` : ""}
+            <span data-project-active="${this._esc(project.id)}">${this._renderActiveScenario(project)}</span>
             <label class="toggle" title="${this._esc(this._t("project_enabled_hint"))}">
               <input type="checkbox" ${project.enabled ? "checked" : ""} data-action="project-enabled" data-id="${this._esc(project.id)}" aria-label="${this._esc(this._t("project_enabled"))}">
               <span class="toggle-slider"></span>
@@ -120,6 +117,13 @@ export const ProjectsMixin = (Base) => class extends Base {
       ? this._renderProjectForm()
       : `<button class="btn btn-secondary btn-sm project-add" data-action="project-add-start">+ ${this._t("project_add")}</button>`;
     return html;
+  }
+
+  // Active scenario of a project, in its header
+  _renderActiveScenario(project) {
+    const active = (this._config.scenarios || {})[project.active_scenario_id];
+    if (!active || active.project_id !== project.id) return "";
+    return `<span class="scenario-badge" title="${this._esc(this._t("project_active_scenario"))}">${active.icon ? `<ha-icon icon="${this._esc(active.icon)}" class="scenario-badge-icon"></ha-icon>` : ""}${this._esc(active.name)}</span>`;
   }
 
   // No project at all: only the creation is offered
