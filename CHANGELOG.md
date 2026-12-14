@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (en cours)
+## 0.1.1 (2026-12-14)
 
 - Nouveau nom : « Project Rules », domaine `project_rules` (dossier
   `custom_components/project_rules/`, services `project_rules.*`, exports dans
