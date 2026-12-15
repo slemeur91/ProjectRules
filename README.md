@@ -361,10 +361,24 @@ projets sans conflit de cibles.
 - **Règle** (section « Notifications » de l'éditeur) : envoi quand la règle
   commence à agir (elle l'emporte sur au moins une de ses entités, ou, sans
   entité, quand ses conditions sont remplies) et/ou quand elle s'arrête.
-  Textes possibles : `{project}`, `{scenario}`, `{rule}`, `{targets}`.
+  Textes possibles : `{project}`, `{scenario}`, `{rule}`, `{targets}` et
+  `{minutes}` (le délai au début, le temps pendant lequel la règle a agi à la
+  fin). Si ce temps est inconnu (règle qui agissait déjà lors d'un import), un
+  message de fin qui contient `{minutes}` est remplacé par le texte par défaut.
 - Une règle peut avoir plusieurs notifications, chacune avec ses textes, ses
   moments (début, fin) et une ou plusieurs destinations, qui reçoivent toutes
   les mêmes textes.
+- **Délai au début** (« si la règle agit toujours après … min », de 1 à
+  1440) : la notification de début part à la fin du délai, seulement si la
+  règle agit toujours, sans interruption. Si elle s'arrête avant, rien n'est
+  envoyé ; si elle reprend, le délai repart de zéro. Exemple : annoncer
+  qu'une règle « Ne rien faire » bloque depuis 15 minutes. Le délai ne
+  retarde pas les actions de la règle.
+- **À la fin** part toujours tout de suite, que la notification de début soit
+  partie ou non.
+- Le délai compte aussi pendant un arrêt de Home Assistant : s'il s'est
+  terminé pendant l'arrêt et que la règle agit toujours, la notification part
+  après le démarrage. Une règle coupée pendant le délai n'envoie rien.
 - **Projet** (carte « Choix du scénario ») : envoi à chaque changement de
   scénario, automatique ou à la main. Textes possibles : `{project}`,
   `{scenario}`, `{previous}`.

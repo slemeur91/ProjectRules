@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.project_rules import services
 from custom_components.project_rules.const import DOMAIN
@@ -19,9 +19,11 @@ async def _call(home, service: str, **data) -> None:  # noqa: F811
 
 
 async def _refused(home, service: str, key: str, **data) -> str:  # noqa: F811
-    with pytest.raises(ServiceValidationError) as err:
+    with pytest.raises(HomeAssistantError) as err:
         await _call(home, service, **data)
     assert err.value.translation_key == key
+    # Only a file that cannot be written is not the caller's error
+    assert isinstance(err.value, ServiceValidationError) == (key != "export_failed")
     return err.value.translation_placeholders.get("error", "")
 
 

@@ -7,6 +7,15 @@
 // Same limit as the server (MAX_RULE_NOTIFICATIONS)
 const MAX_NOTIFICATIONS = 20;
 const onStart = (n) => (n.on_start === undefined ? true : !!n.on_start);
+// Same limit as the server (NOTIFY_DELAY_MAX)
+const MAX_DELAY = 1440;
+// Delay of the start as typed: 0 when empty, null when invalid
+const startDelay = (n) => {
+  const text = String(n.start_delay ?? "").trim();
+  if (!text || text === "0") return 0;
+  const value = Number(text);
+  return Number.isInteger(value) && value >= 1 && value <= MAX_DELAY ? value : null;
+};
 
 export const NotifyMixin = (Base) => class extends Base {
   // Alone, a notification is shown open
@@ -57,15 +66,20 @@ export const NotifyMixin = (Base) => class extends Base {
 
     const start = onStart(n), end = !!n.on_end, chosen = n.channels || [];
     const error = (shown, key) => (shown ? `<div class="notify-missing">${this._esc(this._t(key))}</div>` : "");
-    const moment = (key, checked) => `<label><input type="checkbox" data-action="notify-moment" ${at} data-key="${key}"${checked ? " checked" : ""}> ${this._t("rule_notify_" + key)}</label>`;
+    const moment = (key, checked, extra = "") => `<div class="notify-moment"><label><input type="checkbox" data-action="notify-moment" ${at} data-key="${key}"${checked ? " checked" : ""}> ${this._t("rule_notify_" + key)}</label>${extra}</div>`;
+    // The delay belongs to the start only: it sits on its line
+    const [before, after] = this._t("rule_notify_delay").split("{input}");
+    const delay = start ? `<span class="notify-delay">— ${this._esc(before)}<input type="text" inputmode="numeric" maxlength="4" data-action="notify-delay" ${at} value="${this._esc(n.start_delay || "")}" placeholder="—" aria-label="${this._esc(this._t("rule_notify_delay_label"))}">${this._esc(after)}</span>` : "";
+    const delayHint = start ? `<div class="notify-moment-hint">${this._esc(this._t("rule_notify_delay_hint"))}</div>` : "";
+    const endNow = end && start ? `<span class="notify-delay">— ${this._esc(this._t("rule_notify_end_now"))}</span>` : "";
     const textarea = (key, label) => `<div class="form-group"><label>${this._t(label)}</label><textarea rows="2" maxlength="1000" data-action="notify-text" ${at} data-key="${key}" aria-label="${this._esc(this._t(label))}">${this._esc(n[key] || "")}</textarea></div>`;
     html += `<div class="notify-block">
       <div><div class="notify-label">${this._esc(this._t("rule_notify_channels"))}</div>
         <div class="multi-select">${this._notifyChannels(n).map(c => `<button class="ms-item${chosen.includes(c.id) ? " selected" : ""}${c.missing ? " chip-error" : ""}" aria-pressed="${chosen.includes(c.id)}" data-action="notify-channel" ${at} data-channel="${this._esc(c.id)}">${this._esc(c.name)}</button>`).join("")}</div>
         ${error(!chosen.length, "rule_notify_need_channel")}</div>
       <div><div class="notify-label">${this._esc(this._t("rule_notify_when"))}</div>
-        <div class="notify-moments">${moment("on_start", start)}${moment("on_end", end)}</div>
-        ${error(!start && !end, "rule_notify_need_moment")}</div>
+        <div class="notify-moments">${moment("on_start", start, delay)}${delayHint}${moment("on_end", end, endNow)}</div>
+        ${error(!start && !end, "rule_notify_need_moment")}${error(start && startDelay(n) === null, "rule_notify_bad_delay")}</div>
       <div class="form-group"><label>${this._t("rule_notify_title")}</label><input type="text" maxlength="1000" data-action="notify-text" ${at} data-key="title" aria-label="${this._esc(this._t("rule_notify_title"))}" value="${this._esc(n.title || "")}" placeholder="{project}"></div>
       ${textarea("message", "rule_notify_message")}
       ${start && end ? textarea("message_end", "rule_notify_message_end") : ""}
@@ -76,7 +90,9 @@ export const NotifyMixin = (Base) => class extends Base {
   // One line telling what a collapsed notification does
   _notifySummary(n) {
     const names = this._notifyChannels(n).filter(c => (n.channels || []).includes(c.id)).map(c => c.name);
-    const moments = [onStart(n) && "on_start", n.on_end && "on_end"].filter(Boolean).map(k => this._t("rule_notify_" + k));
+    const delay = onStart(n) ? startDelay(n) : 0;
+    const moments = [onStart(n) && "on_start", n.on_end && "on_end"].filter(Boolean).map(k => this._t("rule_notify_" + k)
+      + (k === "on_start" && delay ? ", " + this._t("rule_notify_after").replace("{n}", delay) : ""));
     const text = String(n.message || "").trim();
     return [
       names.join(", ") || this._t("rule_notify_need_channel"),
@@ -113,7 +129,7 @@ export const NotifyMixin = (Base) => class extends Base {
       const channels = this._notifyChannels({});
       insert(list.length, {
         channels: channels.length === 1 ? [channels[0].id] : [], on_start: true, on_end: false,
-        title: "", message: "", message_end: "",
+        start_delay: "", title: "", message: "", message_end: "",
       });
     } else if (!n) {
       return;
@@ -148,6 +164,17 @@ export const NotifyMixin = (Base) => class extends Base {
     this._refreshNotify(el.dataset.rule, `[data-action="notify-moment"][data-idx="${el.dataset.idx}"][data-key="${el.dataset.key}"]`);
   }
 
+  // Kept as typed (checked on save); the error line follows when it changes
+  _onNotifyDelay(el) {
+    const n = (this._edRule(el.dataset.rule)?.notify || [])[parseInt(el.dataset.idx, 10)];
+    if (!n) return;
+    const wasValid = startDelay(n) !== null;
+    n.start_delay = el.value;
+    if (wasValid !== (startDelay(n) !== null)) {
+      this._refreshNotify(el.dataset.rule, `[data-action="notify-delay"][data-idx="${el.dataset.idx}"]`);
+    }
+  }
+
   _onNotifyText(el) {
     const n = (this._edRule(el.dataset.rule)?.notify || [])[parseInt(el.dataset.idx, 10)];
     if (n) n[el.dataset.key] = el.value;
@@ -159,13 +186,15 @@ export const NotifyMixin = (Base) => class extends Base {
     for (let idx = 0; idx < list.length; idx++) {
       if (!(list[idx].channels || []).length) return { idx, key: "rule_notify_need_channel" };
       if (!onStart(list[idx]) && !list[idx].on_end) return { idx, key: "rule_notify_need_moment" };
+      if (onStart(list[idx]) && startDelay(list[idx]) === null) return { idx, key: "rule_notify_bad_delay" };
     }
     return null;
   }
 
   _showIncompleteNotify(rule, { idx, key }) {
     rule.notify[idx]._open = true;
-    this._refreshNotify(rule.id, `[data-idx="${idx}"][data-action="${key === "rule_notify_need_channel" ? "notify-channel" : "notify-moment"}"]`);
+    const action = { rule_notify_need_channel: "notify-channel", rule_notify_bad_delay: "notify-delay" }[key] || "notify-moment";
+    this._refreshNotify(rule.id, `[data-idx="${idx}"][data-action="${action}"]`);
     this._showToast(this._t("rule_notify_n").replace("{n}", idx + 1) + this._colon() + this._t(key), true);
   }
 
@@ -173,6 +202,7 @@ export const NotifyMixin = (Base) => class extends Base {
   _notifyPayload(list) {
     return (list || []).map(n => ({
       channels: [...(n.channels || [])], on_start: onStart(n), on_end: !!n.on_end,
+      start_delay: onStart(n) ? startDelay(n) || 0 : 0,
       title: String(n.title || "").trim(), message: String(n.message || "").trim(),
       message_end: String(n.message_end || "").trim(),
     }));

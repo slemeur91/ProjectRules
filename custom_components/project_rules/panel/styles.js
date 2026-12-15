@@ -835,7 +835,11 @@ export const PANEL_STYLES = `
   .notify-summary { margin-left: 10px; font-size: 13px; color: var(--ca-secondary-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .notify-label { font-size: 13px; font-weight: 500; color: var(--ca-secondary-text); }
   .notify-missing { font-size: 12px; color: var(--ca-warning); margin-top: 4px; }
-  .notify-moments { display: flex; flex-wrap: wrap; gap: 16px; }
+  .notify-moments { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+  .notify-moment { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .notify-delay { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ca-secondary-text); }
+  .notify-delay input { width: 64px; padding: 2px 6px; text-align: center; }
+  .notify-moment-hint { font-size: 12px; color: var(--ca-secondary-text); margin: -2px 0 2px 24px; }
   .rule-notify-badge { display: inline-flex; align-items: center; margin-left: 6px; color: var(--ca-secondary-text); }
   .channel-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--ca-border); }
   .channel-row .channel-main { flex: 1; min-width: 0; }

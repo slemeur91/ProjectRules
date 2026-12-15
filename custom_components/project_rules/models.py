@@ -18,7 +18,7 @@ from .commands import (
     parse_data,
     parse_entity_ids,
 )
-from .const import PAUSE_MINUTES_MAX, PAUSE_MINUTES_MIN, PAUSE_MODES
+from .const import NOTIFY_DELAY_MAX, PAUSE_MINUTES_MAX, PAUSE_MINUTES_MIN, PAUSE_MODES
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -637,9 +637,11 @@ def parse_rule_notify(value: Any) -> list[dict[str, Any]]:
     """Notifications of a rule, each with its own channels and texts.
 
     [{"channels": [channel ids], "on_start": bool, "on_end": bool,
-      "title": str, "message": str, "message_end": str}]; empty texts use the
-    default ones. One without a channel or a moment is dropped. A single
-    mapping, the former format, is read as a list of one.
+      "start_delay": int, "title": str, "message": str, "message_end": str}];
+    empty texts use the default ones. start_delay (minutes, 0: right away):
+    the start is notified only if the rule still acts after it; the end is
+    always notified right away. One without a channel or a moment is
+    dropped. A single mapping, the former format, is read as a list of one.
     """
     if isinstance(value, dict):
         value = [value]
@@ -662,6 +664,7 @@ def parse_rule_notify(value: Any) -> list[dict[str, Any]]:
             "channels": channels,
             "on_start": on_start,
             "on_end": on_end,
+            "start_delay": _to_int(raw.get("start_delay"), 0, lo=0, hi=NOTIFY_DELAY_MAX) if on_start else 0,
             "title": _text(raw.get("title")),
             "message": message,
             "message_end": message_end,

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1 (2026-12-14)
+## 0.1.2 (2026-12-15)
 
 - Nouveau nom : « Project Rules », domaine `project_rules` (dossier
   `custom_components/project_rules/`, services `project_rules.*`, exports dans
@@ -39,6 +39,10 @@
   jamais être renvoyée.
 - Vérification : une consigne arrondie par l'appareil à son pas de réglage, ou
   une lumière dont la transition n'est pas finie, ne met plus la cible en pause.
+- Notifications des règles : délai facultatif sur la notification de début,
+  envoyée seulement si la règle agit toujours à la fin du délai (par exemple
+  pour annoncer qu'une règle « Ne rien faire » bloque depuis 15 minutes). La
+  notification de fin part toujours tout de suite. Nouveau texte `{minutes}`.
 - Services `import_config` et `export_config` : un échec est signalé à celui qui
   les appelle, avec la raison, au lieu d'être seulement inscrit dans les
   journaux.

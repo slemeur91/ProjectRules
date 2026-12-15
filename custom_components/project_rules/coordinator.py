@@ -29,6 +29,7 @@ from .const import (
     LOG_EVENT_SCENARIO,
     LOG_EVENT_STATUS,
     NOTIFIED_RULES_KEY,
+    NOTIFY_SINCE_KEY,
     REFRESH_COOLDOWN,
     SCENARIO_CHOICE_KEY,
     SIGNAL_DATA_UPDATED,
@@ -50,6 +51,21 @@ _LOGGER = logging.getLogger(__name__)
 
 # Delay after a time condition boundary before evaluating (seconds)
 TIME_CHANGE_MARGIN = 0.2
+
+
+def _wall_now() -> float:
+    """Wall clock (timestamp): the time Home Assistant was stopped counts."""
+    return dt_util.utcnow().timestamp()
+
+
+def _since_ts(entry: Any) -> float | None:
+    """Start timestamp of a NOTIFY_SINCE_KEY entry, None when malformed."""
+    if (
+        isinstance(entry, list) and len(entry) == 2
+        and all(isinstance(x, int | float) and not isinstance(x, bool) for x in entry)
+    ):
+        return float(entry[0])
+    return None
 
 
 class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
@@ -93,6 +109,8 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         self._unsub_ha_stop: Any = None
         self._unsub_grace_end: Any = None
         self._unsub_time_change: Any = None
+        # Next start notification sent after a delay (see _schedule_notify_delay)
+        self._unsub_notify_delay: Any = None
         # Home Assistant is shutting down: integrations disconnect and report
         # false states (a media player "off"), so nothing is evaluated
         self._ha_stopping: bool = False
@@ -344,23 +362,26 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
     # Notifications
     # ------------------------------------------------------------------
 
+    def _frozen(self, rule: Rule) -> bool:
+        """Rule switched off, or of a project switched off (or of the
+        switched-off automation) unless it is a safety rule."""
+        project = self.storage.projects.get(rule.project_id)
+        return project is None or not rule.enabled or (
+            not rule.safety and not (self.storage.enabled and project.enabled)
+        )
+
     def _acting_rules(self, active_rules: dict[str, list[str]], previous: set[str]) -> set[str]:
         """Rules acting now: winning a target, or matching without any target.
 
-        A rule switched off, and the rules of a project switched off (or of the
-        switched-off automation) except safety rules, keep their previous
-        state: switching something off notifies nothing.
+        A frozen rule (see _frozen) keeps its previous state: switching
+        something off notifies nothing.
         """
         storage = self.storage
         acting = {rid for rid in active_rules if rid in storage.rules}
         for rule_id, rule in storage.rules.items():
-            project = storage.projects.get(rule.project_id)
-            if project is None:
+            if rule.project_id not in storage.projects:
                 continue
-            frozen = not rule.enabled or (
-                not rule.safety and not (storage.enabled and project.enabled)
-            )
-            if frozen:
+            if self._frozen(rule):
                 acting.discard(rule_id)
                 if rule_id in previous:
                     acting.add(rule_id)
@@ -370,7 +391,11 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         return acting
 
     def _notify_rule_changes(self, active_rules: dict[str, list[str]]) -> None:
-        """Notify the rules that start or stop acting (see Rule.notify)."""
+        """Notify the rules that start or stop acting (see Rule.notify).
+
+        A start notification with a delay is sent once the rule has acted
+        that long without a break; the end is always notified right away.
+        """
         storage = self.storage
         stored = storage._data.get(NOTIFIED_RULES_KEY)
         previous = set(stored) if isinstance(stored, list) else set()
@@ -378,18 +403,77 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         if not isinstance(stored, list) or set(stored) != acting:
             storage._data[NOTIFIED_RULES_KEY] = sorted(acting)
             storage.schedule_save()
+        since = storage._data.get(NOTIFY_SINCE_KEY)
+        if not isinstance(since, dict) or not isinstance(stored, list):
+            since = storage._data[NOTIFY_SINCE_KEY] = {}
+        now = _wall_now()
         # Configuration just imported or store without this state: record only
-        if not isinstance(stored, list) or self.executor.in_baseline:
-            return
-        for rule_id in sorted(acting - previous):
-            self._notify_rule(storage.rules[rule_id], True, active_rules.get(rule_id, []))
-        for rule_id in sorted(previous - acting):
-            rule = storage.rules.get(rule_id)
-            if rule is not None:
-                self._notify_rule(rule, False, rule.target_ids)
+        if isinstance(stored, list) and not self.executor.in_baseline:
+            for rule_id in sorted(acting - previous):
+                since[rule_id] = [now, 0]
+                self._notify_rule(
+                    storage.rules[rule_id], True, active_rules.get(rule_id, []),
+                    [n for n in storage.rules[rule_id].notify if n["on_start"] and not n["start_delay"]],
+                )
+            for rule_id in sorted(previous - acting):
+                rule = storage.rules.get(rule_id)
+                started = since.get(rule_id)
+                if rule is not None:
+                    self._notify_rule(
+                        rule, False, rule.target_ids, [n for n in rule.notify if n["on_end"]],
+                        _since_ts(started),
+                    )
+        for rule_id in [rid for rid in since if rid not in acting or not _since_ts(since[rid])]:
+            del since[rule_id]
+        self._notify_delayed(since, active_rules, now)
+        if acting - previous or previous - acting:
+            storage.schedule_save()
 
-    def _notify_rule(self, rule: Rule, started: bool, targets: list[str]) -> None:
-        notifications = [n for n in rule.notify if n["on_start" if started else "on_end"]]
+    def _notify_delayed(self, since: dict[str, Any], active_rules: dict[str, list[str]], now: float) -> None:
+        """Send the start notifications whose delay is over, then wait for the next."""
+        self._cancel_notify_delay()
+        upcoming: list[float] = []
+        for rule_id, entry in since.items():
+            rule = self.storage.rules[rule_id]
+            delays = [n["start_delay"] for n in rule.notify if n["on_start"] and n["start_delay"] > entry[1]]
+            if not delays:
+                continue
+            if self._frozen(rule):
+                # Switched off meanwhile: these are dropped, not sent later
+                entry[1] = max(delays)
+                self.storage.schedule_save()
+                continue
+            due = [d for d in delays if entry[0] + d * 60 <= now]
+            if due:
+                self._notify_rule(
+                    rule, True, active_rules.get(rule_id, []),
+                    [n for n in rule.notify if n["on_start"] and n["start_delay"] in due],
+                )
+                entry[1] = max(due)
+                self.storage.schedule_save()
+            upcoming += [entry[0] + d * 60 for d in delays if d not in due]
+        if upcoming:
+            when = dt_util.utc_from_timestamp(min(upcoming) + TIME_CHANGE_MARGIN)
+            self._unsub_notify_delay = async_track_point_in_utc_time(
+                self.hass, self._async_on_notify_delay, when
+            )
+
+    @callback
+    def _async_on_notify_delay(self, _now: Any) -> None:
+        self._unsub_notify_delay = None
+        if not self._ha_stopping:
+            self._schedule_refresh()
+
+    def _cancel_notify_delay(self) -> None:
+        if self._unsub_notify_delay:
+            self._unsub_notify_delay()
+            self._unsub_notify_delay = None
+
+    def _notify_rule(
+        self, rule: Rule, started: bool, targets: list[str],
+        notifications: list[dict[str, Any]], since: float | None = None,
+    ) -> None:
+        """Send notifications of a rule; since: start of the rule, for {minutes} at the end."""
         if not notifications:
             return
         project = self.storage.projects.get(rule.project_id)
@@ -399,9 +483,16 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
             "scenario": scenario.name if scenario else "",
             "rule": rule.name,
             "targets": self.notifier.entity_names(targets),
+            "minutes": "" if since is None else str(round((_wall_now() - since) / 60)),
         }
         for notify in notifications:
             message = notify["message"] if started else (notify["message_end"] or notify["message"])
+            if started:
+                values = {**values, "minutes": str(notify["start_delay"])}
+            elif since is None and "{minutes}" in message:
+                # Start not seen (acting before an import or an update): no
+                # duration to give, the default text is used instead
+                message = ""
             self.notifier.send(
                 notify["channels"],
                 notify["title"] or default_text(self, "notify_title"),
@@ -436,6 +527,10 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
             self.storage._data[NOTIFIED_RULES_KEY] = sorted(
                 new_id if rid == old_id else rid for rid in notified
             )
+            self.storage.schedule_save()
+        since = self.storage._data.get(NOTIFY_SINCE_KEY)
+        if isinstance(since, dict) and old_id in since:
+            since[new_id] = since.pop(old_id)
             self.storage.schedule_save()
         for live in self.get_live_targets().values():
             for key in ("rule_id", "safety_latched"):
@@ -552,6 +647,7 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
             self._unsub_grace_end()
             self._unsub_grace_end = None
         self._cancel_time_change()
+        self._cancel_notify_delay()
         self._clear_state_tracking()
         await self.executor.async_stop()
         # Supersede pending debounced saves to prevent data loss

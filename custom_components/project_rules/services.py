@@ -39,10 +39,15 @@ _FILE_ERRORS = {
 }
 
 
-def _file_error(key: str, **values: Any) -> ServiceValidationError:
-    """Error of an import or export, shown to whoever called the service."""
+def _file_error(key: str, **values: Any) -> HomeAssistantError:
+    """Error of an import or export, shown to whoever called the service.
+
+    A refused request is the caller's error (ServiceValidationError); a
+    file that cannot be written is Home Assistant's.
+    """
     placeholders = {name: str(value) for name, value in values.items()}
-    return ServiceValidationError(
+    error = HomeAssistantError if key == "export_failed" else ServiceValidationError
+    return error(
         _FILE_ERRORS[key].format(**placeholders),
         translation_domain=DOMAIN,
         translation_key=key,

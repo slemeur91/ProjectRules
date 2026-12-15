@@ -451,6 +451,7 @@ export const EventsMixin = (Base) => class extends Base {
     if (el.matches('[data-action="action-field"]')) { this._onActionField(el); return; }
     if (el.matches('[data-action="action-yaml"]')) { this._onActionYaml(el); return; }
     if (el.matches('[data-action="notify-text"]')) { this._onNotifyText(el); return; }
+    if (el.matches('[data-action="notify-delay"]')) { this._onNotifyDelay(el); return; }
 
     // Rule editor fields kept only in the DOM: mirror them into the draft
     if (el.matches('[data-action="rule-field"]')) {

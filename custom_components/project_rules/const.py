@@ -34,6 +34,12 @@ SCENARIO_CHOICE_KEY: Final = "scenario_choices"
 # rule without target), whose start/end may be notified. Missing: the next
 # update only records them.
 NOTIFIED_RULES_KEY: Final = "notified_rules"
+# Same: rules whose start was seen, for the notifications sent after a delay
+# (rule id -> [start timestamp, longest delay already handled, in minutes]).
+# Wall clock: the time HA was stopped counts.
+NOTIFY_SINCE_KEY: Final = "notify_since"
+# Delay of a start notification (minutes; 0: right away)
+NOTIFY_DELAY_MAX: Final = 1440
 # Same: targets paused after a manual change (target id -> pause, see
 # CommandExecutor)
 PAUSED_TARGETS_KEY: Final = "paused_targets"
