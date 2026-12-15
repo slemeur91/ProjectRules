@@ -446,9 +446,12 @@ projets ».
 | `latch.py` | Règles de sécurité à réarmement manuel |
 | `storage.py` | Stockage, import et export |
 | `entities.py` | Appareils et entités des projets |
-| `sensor.py`, `button.py` | Capteur « Cibles en pause », boutons « Reprendre » et « Réarmer tout » |
+| `select.py`, `switch.py` | Liste du scénario et interrupteur de chaque projet |
+| `sensor.py`, `button.py`, `binary_sensor.py` | Capteur « Cibles en pause », boutons « Reprendre » et « Réarmer tout », capteur « Sécurité à réarmer » |
 | `api.py`, `services.py` | API WebSocket et services |
 | `panel/` | Panneau : règles, scénarios, paramètres, journal |
+| `i18n.py`, `strings.json`, `translations/` | Textes envoyés par Home Assistant (journal, notifications, erreurs) |
+| `brand/` | Icône et logo de l'intégration (`icon.png`, `logo.png` et leurs versions `@2x`), demandés par HACS |
 
 ## Renommer le projet
 

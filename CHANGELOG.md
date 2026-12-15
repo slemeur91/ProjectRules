@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3 (2026-12-15)
+
+- Icône et logo de l'intégration (`custom_components/project_rules/brand/`),
+  demandés par la validation HACS.
+- Documentation : captures du README et du wiki refaites avec le panneau
+  actuel ; l'organisation du code cite tous les fichiers.
+
 ## 0.1.2 (2026-12-15)
 
 - Nouveau nom : « Project Rules », domaine `project_rules` (dossier
