@@ -35,6 +35,11 @@ async def test_export_then_import(home, tmp_path) -> None:  # noqa: F811
     assert "Maison" in file.read_text()
     await _call(home, "import_config", path=str(file))
     assert list(home.storage.projects) == ["maison"]
+    # Relative: found where the export wrote it, else in the config folder
+    await _call(home, "import_config", path="sauvegarde.yaml")
+    (tmp_path / "ailleurs.yaml").write_text(file.read_text())
+    await _call(home, "import_config", path="ailleurs.yaml")
+    assert list(home.storage.projects) == ["maison"]
 
 
 @pytest.mark.asyncio

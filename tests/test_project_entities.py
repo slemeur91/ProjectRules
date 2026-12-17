@@ -39,7 +39,7 @@ def no_deprecated_call(caplog):
 
 ENTITIES = {
     "select.eclairage_scenario", "switch.eclairage_automatisation",
-    "sensor.eclairage_cibles_en_pause", "button.eclairage_reprendre",
+    "sensor.eclairage_cibles_hors_de_la_regle", "button.eclairage_reprendre",
 }
 
 

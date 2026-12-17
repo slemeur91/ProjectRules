@@ -15,11 +15,14 @@ Check of the state (settings verify_*): some time after the last command,
 the state of the target is compared with what the commands should give
 (verify.py). Nothing moved: the commands were lost, they are sent again
 (at most MAX_RESENDS times). Something else moved: the target was changed
-by hand, and it is paused (settings manual_pause_*): the winners are only
-recorded, until the pause ends (time, another rule, back to the expected
-state, a safety rule, or "Resume"); the current winner is then applied.
-After the check, the target stays followed: a later manual change pauses
-it too, and coming back from "unavailable" in the wrong state sends again.
+outside the rule (by hand or by another automation), and it is left outside
+the rule (settings manual_pause_*, "paused" in the code): the winners are
+only recorded, until the rule takes it back (time, another rule, back to the
+expected state, a safety rule, or "Resume"); the current winner is then
+applied. After the check, the target stays followed: a later change outside
+the rule leaves it outside too, and coming back from "unavailable" in the
+wrong state sends again. Both moments may be notified (coordinator
+notify_target).
 """
 from __future__ import annotations
 
@@ -48,7 +51,6 @@ from .const import (
     LOG_EVENT_COMMAND,
     PAUSE_MODE_DURATION,
     PAUSE_MODE_FIRST,
-    PAUSE_MODE_OFF,
     PAUSE_MODE_RULE,
     PAUSED_TARGETS_KEY,
 )
@@ -77,6 +79,8 @@ STATUS_RETRY = "retry"
 STATUS_FAILED = "failed"
 STATUS_PAUSED = "paused"
 STATUS_UNCONFIRMED = "unconfirmed"
+# Ends of the time outside the rule that may give the target back to its rule
+_RESUME_REASONS = ("timeout", "match", "resumed")
 
 
 def _now() -> float:
@@ -619,17 +623,21 @@ class CommandExecutor:
     def _manual_change(
         self, target_id: str, watch: Watch, state: State | None, wrong: list[Check]
     ) -> None:
-        """The target was changed by hand: pause it (or only respect it)."""
+        """The target was changed outside the rule: leave it outside for a while."""
         self._drop_watch(target_id)
         if self._winners.get(target_id) != watch.rule_id:
-            return  # the rule no longer wins: nothing to pause
+            return  # the rule no longer wins: nothing to leave
         text = self._describe(state, wrong)
         rule = self._storage.rules.get(watch.rule_id)
-        mode, minutes = self._pause_settings(target_id)
-        if rule is None or rule.safety or mode == PAUSE_MODE_OFF:
-            # Respected until the next winner (a safety rule is never paused)
-            self._log_text(target_id, watch.rule_id, "manual_change", text)
+        if rule is None:
             return
+        checks = {"state": state, "wrong": wrong}
+        if rule.safety:
+            # Respected until the next winner: a safety rule is never left
+            self._log_text(target_id, watch.rule_id, "manual_change", text)
+            self._coordinator.notify_target(rule.id, "change", target_id, {**checks, "mode": None})
+            return
+        mode, minutes = self._pause_settings(target_id)
         now = _now()
         until = now + minutes * 60 if mode in (PAUSE_MODE_DURATION, PAUSE_MODE_FIRST) else None
         self._paused[target_id] = {
@@ -641,6 +649,9 @@ class CommandExecutor:
         self._log_text(
             target_id, watch.rule_id, "manual_pause", text,
             until=dt_util.utc_from_timestamp(until).isoformat() if until else "",
+        )
+        self._coordinator.notify_target(
+            rule.id, "change", target_id, {**checks, "mode": mode, "until": until}
         )
         self._coordinator.async_update_listeners()
 
@@ -694,6 +705,9 @@ class CommandExecutor:
         self._persist_pauses()
         self._log_text(target_id, pause["rule_id"], "pause_end", reason, reason=reason)
         self._untrack_if_idle(target_id)
+        if reason in _RESUME_REASONS and self._winners.get(target_id) == pause["rule_id"]:
+            # Taken back by the same rule (another rule notifies its own start)
+            self._coordinator.notify_target(pause["rule_id"], "resume", target_id, {"reason": reason})
         if apply:
             rule_id = self._winners.get(target_id)
             if rule_id is None:

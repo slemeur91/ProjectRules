@@ -374,6 +374,27 @@ class TestConditionEvaluation:
         assert result is True
 
 
+    @pytest.mark.parametrize("params", [
+        {"start_time": "25:00", "end_time": "18:00"},
+        {"start_time": "08:00", "end_time": "soir"},
+        {"start_time": 8, "end_time": "18:00"},
+    ])
+    def test_unreadable_time_range_is_unknown(self, engine, params) -> None:
+        """Neither met nor, with NOT, met: the range cannot be read."""
+        condition = Condition(type=ConditionType.TIME_BETWEEN, params=params)
+        assert engine._evaluate_final(condition) is False
+        condition.negate = True
+        assert engine._evaluate_final(condition) is False
+
+    @patch("custom_components.project_rules.engine.dt_util")
+    def test_emptied_times_are_the_whole_day(self, mock_dt_util, engine) -> None:
+        mock_now = MagicMock()
+        mock_now.time.return_value = time(3, 0)
+        mock_dt_util.now.return_value = mock_now
+        condition = Condition(type=ConditionType.TIME_BETWEEN, params={"start_time": "", "end_time": "04:00"})
+        assert engine._eval_time_between(condition) is True
+
+
 class TestWeatherCondition:
     """Tests for weather condition evaluation."""
 

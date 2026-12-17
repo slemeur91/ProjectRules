@@ -18,7 +18,7 @@ from .commands import (
     parse_data,
     parse_entity_ids,
 )
-from .const import NOTIFY_DELAY_MAX, PAUSE_MINUTES_MAX, PAUSE_MINUTES_MIN, PAUSE_MODES
+from .const import NOTIFY_DELAY_MAX, PAUSE_MINUTES_MAX, PAUSE_MINUTES_MIN, PAUSE_MODES, pause_mode
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -637,11 +637,15 @@ def parse_rule_notify(value: Any) -> list[dict[str, Any]]:
     """Notifications of a rule, each with its own channels and texts.
 
     [{"channels": [channel ids], "on_start": bool, "on_end": bool,
-      "start_delay": int, "title": str, "message": str, "message_end": str}];
+      "on_change": bool, "on_resume": bool, "start_delay": int, "title": str,
+      "message": str, "message_end": str, "message_change": str,
+      "message_resume": str}];
     empty texts use the default ones. start_delay (minutes, 0: right away):
     the start is notified only if the rule still acts after it; the end is
-    always notified right away. One without a channel or a moment is
-    dropped. A single mapping, the former format, is read as a list of one.
+    always notified right away. on_change: a target was changed outside the
+    rule; on_resume: the rule takes it back (see target_notify). One without
+    a channel or a moment is dropped. A single mapping, the former format,
+    is read as a list of one.
     """
     if isinstance(value, dict):
         value = [value]
@@ -654,7 +658,9 @@ def parse_rule_notify(value: Any) -> list[dict[str, Any]]:
         channels = _str_list(raw.get("channels"))
         on_start = _to_bool(raw.get("on_start"), True)
         on_end = _to_bool(raw.get("on_end"), False)
-        if not channels or not (on_start or on_end):
+        on_change = _to_bool(raw.get("on_change"), False)
+        on_resume = _to_bool(raw.get("on_resume"), False)
+        if not channels or not (on_start or on_end or on_change or on_resume):
             continue
         message, message_end = _text(raw.get("message")), _text(raw.get("message_end"))
         if not on_start and message_end:
@@ -668,20 +674,24 @@ def parse_rule_notify(value: Any) -> list[dict[str, Any]]:
             "title": _text(raw.get("title")),
             "message": message,
             "message_end": message_end,
+            "on_change": on_change,
+            "on_resume": on_resume,
+            "message_change": _text(raw.get("message_change")) if on_change else "",
+            "message_resume": _text(raw.get("message_resume")) if on_resume else "",
         })
     return result[:MAX_RULE_NOTIFICATIONS]
 
 
 def parse_manual_pause(value: Any) -> dict[str, Any] | None:
-    """Pause of a project after a manual change, None to follow the settings."""
-    if not isinstance(value, dict) or value.get("mode") not in PAUSE_MODES:
+    """Change outside the rule for a project, None to follow the settings."""
+    if not isinstance(value, dict) or pause_mode(value.get("mode")) not in PAUSE_MODES:
         return None
     minutes = _to_float(value.get("minutes"), None)
     if minutes is not None and math.isfinite(minutes):
         minutes = int(min(max(minutes, PAUSE_MINUTES_MIN), PAUSE_MINUTES_MAX))
     else:
         minutes = None
-    return {"mode": value["mode"], "minutes": minutes}
+    return {"mode": pause_mode(value["mode"]), "minutes": minutes}
 
 
 def parse_project_notify(value: Any) -> dict[str, Any] | None:

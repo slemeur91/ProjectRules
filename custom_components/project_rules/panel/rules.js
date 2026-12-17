@@ -275,6 +275,7 @@ export const RulesMixin = (Base) => class extends Base {
     const allCollapsed = condCount > 0 && rule.conditions.every((_, i) => this._isCondCollapsed(rule.id, i));
     html += `<div class="rule-conditions-label"><span>${this._t("rule_conditions")}</span>${condCount > 1
       ? `<button class="cond-collapse-all" data-action="rule-cond-collapse-all" data-rule="${this._esc(rule.id)}">${this._t(allCollapsed ? "cond_expand_all" : "cond_collapse_all")}</button>` : ""}</div>`;
+    html += `<div class="rule-timeline" data-rule-timeline="${this._esc(rule.id)}">${this._renderRuleTimeline(rule)}</div>`;
     html += this._renderConditionGroups(rule);
 
     // Then what the rule does

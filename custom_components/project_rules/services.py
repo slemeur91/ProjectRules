@@ -249,8 +249,14 @@ def _read_import_file(path_str: str, config_dir: str) -> Any:
     executor, never on the event loop. Raises ServiceValidationError when the
     file is refused.
     """
+    path = Path(path_str)
+    if not path.is_absolute():
+        # Relative: in the export folder first (where export_config writes),
+        # else in the configuration folder
+        exported = Path(config_dir) / EXPORT_SUBDIR / path
+        path = exported if exported.exists() else Path(config_dir) / path
     # Validate path to prevent path traversal attacks
-    validated_path = _validate_config_path(path_str, config_dir)
+    validated_path = _validate_config_path(str(path), config_dir)
     if validated_path is None:
         raise _file_error("import_path", path=path_str)
     if not validated_path.exists():

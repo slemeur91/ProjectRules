@@ -146,10 +146,11 @@ export const SettingsMixin = (Base) => class extends Base {
     }
   }
 
-  // Check of the state after sending, and pause after a manual change
+  // Check of the state after sending, and target left outside the rule after
+  // a change made elsewhere. The former "off" mode is now "rule".
   _renderPauseSettings(s, hint) {
-    const mode = s.manual_pause_mode || "first";
-    const modes = ["first", "duration", "rule", "off"];
+    const mode = s.manual_pause_mode === "off" ? "rule" : s.manual_pause_mode || "first";
+    const modes = ["first", "duration", "rule"];
     return `<div class="card">
       <div class="card-header">${this._lucideIcon("pause", 16)} ${this._t("settings_pause_title")}</div>
       <div class="card-body">

@@ -30,6 +30,7 @@ from .const import (
     STORAGE_VERSION,
     VERIFY_DELAY_MAX,
     VERIFY_DELAY_MIN,
+    pause_mode,
 )
 from .models import (
     Condition,
@@ -79,7 +80,7 @@ SETTING_VALIDATORS: dict[str, Any] = {
     # Check the state of the targets after sending (see executor)
     "verify_enabled": bool,
     "verify_delay": int_range(VERIFY_DELAY_MIN, VERIFY_DELAY_MAX),
-    "manual_pause_mode": vol.In(PAUSE_MODES),
+    "manual_pause_mode": vol.All(pause_mode, vol.In(PAUSE_MODES)),
     "manual_pause_minutes": int_range(PAUSE_MINUTES_MIN, PAUSE_MINUTES_MAX),
     "pause_resume_on_match": bool,
 }
@@ -569,8 +570,8 @@ class RulesStorage:
 
     @property
     def manual_pause_mode(self) -> str:
-        """What a manual change of a target does (see PAUSE_MODES)."""
-        return self._setting("manual_pause_mode", DEFAULT_PAUSE_MODE)
+        """What a change of a target outside its rule does (see PAUSE_MODES)."""
+        return pause_mode(self._setting("manual_pause_mode", DEFAULT_PAUSE_MODE))
 
     @manual_pause_mode.setter
     def manual_pause_mode(self, value: str) -> None:

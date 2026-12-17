@@ -1,4 +1,4 @@
-"""Sensor platform for Project Rules: targets of each project paused after a manual change."""
+"""Sensor platform for Project Rules: targets of each project left outside their rule."""
 from __future__ import annotations
 
 from functools import partial
@@ -41,7 +41,7 @@ def project_paused_targets(coordinator: RulesCoordinator, project_id: str) -> di
 
 
 class PausedTargetsSensor(ProjectEntity, SensorEntity):
-    """Number of targets of a project paused after a manual change.
+    """Number of targets of a project left outside their rule after a change made elsewhere.
 
     The attribute "targets" lists them, with their rule and the end of the
     pause ("until": None while it lasts until another rule wins).

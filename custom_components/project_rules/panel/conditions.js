@@ -155,6 +155,105 @@ export const ConditionsMixin = (Base) => class extends Base {
     }
   }
 
+  /* ---------- Time line of the rule editor ---------- */
+  // Only the rules have it (not the rows of the scenario choice)
+  _hasRuleTimeline(rule) {
+    return !!(rule && (this._config?.rules || {})[rule.id]);
+  }
+
+  // Time ranges of a rule: [{idx, test, label}] (time_between conditions)
+  _ruleTimeRanges(rule) {
+    const out = [];
+    (rule.conditions || []).forEach((c, idx) => {
+      if (c.type !== "time_between") return;
+      const test = this._timeRangeMinutes(c.params || {});
+      if (!test) return;
+      out.push({ idx, test, label: (c.negate ? this._t("rule_cond_not") + " " : "") + this._condSummary(c) });
+    });
+    return out;
+  }
+
+  // "HH:MM–HH:MM" of segments [{from, to}] (to excluded: the last minute shown)
+  _timelineText(segs) {
+    const fmt = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    return segs.map(s => `${fmt(s.from)}–${fmt(s.to - 1)}`).join(", ");
+  }
+
+  // Minutes shared by two time ranges, per pair and per condition
+  _ruleTimeOverlaps(ranges) {
+    const pairs = [];
+    const byIdx = {};
+    for (let i = 0; i < ranges.length; i++) {
+      for (let j = i + 1; j < ranges.length; j++) {
+        const slots = Array.from({ length: 1440 }, (_, m) => ranges[i].test(m) && ranges[j].test(m));
+        const segs = this._planningSegments(slots);
+        if (!segs.length) continue;
+        pairs.push({ a: ranges[i], b: ranges[j], segs });
+        for (const r of [ranges[i], ranges[j]]) (byIdx[r.idx] = byIdx[r.idx] || []).push(...segs);
+      }
+    }
+    for (const idx of Object.keys(byIdx)) {
+      const slots = Array(1440).fill(false);
+      for (const s of byIdx[idx]) for (let m = s.from; m < s.to; m++) slots[m] = true;
+      byIdx[idx] = this._planningSegments(slots);
+    }
+    return { pairs, byIdx };
+  }
+
+  _renderRuleTimeline(rule) {
+    const ranges = this._ruleTimeRanges(rule);
+    if (!ranges.length) return "";
+    const pct = (m) => (m / 1440 * 100).toFixed(2) + "%";
+    const bar = (segs, cls) => segs.map(s => `<span class="tl-seg ${cls}" style="left:${pct(s.from)};width:${pct(s.to - s.from)}"></span>`).join("");
+    const { pairs } = this._ruleTimeOverlaps(ranges);
+    const shared = this._planningSegments(Array.from({ length: 1440 }, (_, m) => pairs.some(p => p.segs.some(s => m >= s.from && m < s.to))));
+    const result = this._planningSegments(this._rulePlanning(rule));
+    const sure = result.filter(s => s.value === true), maybe = result.filter(s => s.value === "maybe");
+    const now = this._nowMinute();
+    const bands = shared.map(s => `<span class="tl-band" style="left:${pct(s.from)};width:${pct(s.to - s.from)}"></span>`).join("");
+    let html = `<div class="tl-grid">
+      <span></span><div class="pl-ticks">${[0, 6, 12, 18, 24].map(h => `<span style="left:${pct(h * 60)}">${h}h</span>`).join("")}</div>`;
+    for (const r of ranges) {
+      const segs = this._planningSegments(Array.from({ length: 1440 }, (_, m) => r.test(m)));
+      const negated = !!rule.conditions[r.idx].negate;
+      html += `<span class="tl-name" title="${this._esc(r.label)}">${this._esc(r.label)}</span>
+        <div class="tl-bar">${bands}${bar(segs, negated ? "tl-out" : "tl-in")}</div>`;
+    }
+    html += `<span class="tl-name tl-result-name">${this._esc(this._t("rule_timeline_rule"))}</span>
+      <div class="tl-bar tl-result">${bar(sure, "tl-on")}${bar(maybe, "tl-on tl-maybe")}<span class="pl-now" style="left:${pct(now)}"></span></div>
+    </div>`;
+    const lines = [sure.length ? this._t("rule_timeline_active").replace("{ranges}", this._timelineText(sure)) : (maybe.length ? "" : this._t("rule_timeline_never"))];
+    if (maybe.length) lines.push(this._t("rule_timeline_maybe").replace("{ranges}", this._timelineText(maybe)));
+    html += `<div class="tl-summary">${lines.filter(Boolean).map(l => this._esc(l)).join(" · ")}</div>`;
+    for (const p of pairs) {
+      html += `<div class="tl-warn">${this._esc(this._t("rule_timeline_overlap").replace("{a}", p.a.label).replace("{b}", p.b.label).replace("{ranges}", this._timelineText(p.segs)))}</div>`;
+    }
+    return html + `<div class="tl-legend">${this._esc(this._t("rule_timeline_legend"))}</div>`;
+  }
+
+  // Overlap of a condition card: badge text, "" when none
+  _condOverlapText(rule, idx) {
+    if (!this._hasRuleTimeline(rule) || rule.conditions[idx]?.type !== "time_between") return "";
+    const segs = this._ruleTimeOverlaps(this._ruleTimeRanges(rule)).byIdx[idx];
+    return segs && segs.length ? this._t("rule_timeline_overlaps").replace("{ranges}", this._timelineText(segs)) : "";
+  }
+
+  // Rebuilt on each change of the conditions (and to move the "now" line)
+  _refreshRuleTimeline(ruleId) {
+    const rule = this._edRule(ruleId);
+    const box = this.shadowRoot?.querySelector(`[data-rule-timeline="${CSS.escape(ruleId)}"]`);
+    if (!rule || !box) return;
+    box.innerHTML = this._renderRuleTimeline(rule);
+    (rule.conditions || []).forEach((_, idx) => {
+      const card = this.shadowRoot.querySelector(`[data-cond-card="${CSS.escape(ruleId + ":" + idx)}"]`);
+      const badge = card?.querySelector(`[data-cond-overlap="${idx}"]`);
+      if (!card || !badge) return;
+      const text = this._condOverlapText(rule, idx);
+      card.classList.toggle("cond-overlapping", !!text);
+      badge.textContent = text;
+    });
+  }
+
   _renderConditionCard(rule, idx, groupCount = null) {
     const cond = rule.conditions[idx];
     const nGroups = groupCount ?? this._ruleGroups(rule).n;
@@ -174,13 +273,15 @@ export const ConditionsMixin = (Base) => class extends Base {
     const isHa = cond.type === "ha_condition";
     const title = isHa ? this._haCondTitle(cond) : this._t("cond_" + cond.type);
     const collapsed = this._isCondCollapsed(rule.id, idx);
-    let html = `<div class="condition-card${isHa ? " ha-card" : ""}${negated ? " negated" : ""}${collapsed ? " collapsed" : ""}" data-cond-card="${this._esc(rule.id)}:${idx}">
+    const overlap = this._condOverlapText(rule, idx);
+    let html = `<div class="condition-card${isHa ? " ha-card" : ""}${negated ? " negated" : ""}${collapsed ? " collapsed" : ""}${overlap ? " cond-overlapping" : ""}" data-cond-card="${this._esc(rule.id)}:${idx}">
       <div class="cond-header">
         <span class="cond-head-left">
           <button class="cond-chevron" data-action="rule-cond-collapse" data-rule="${this._esc(rule.id)}" data-idx="${idx}" title="${this._esc(this._t(collapsed ? "cond_expand" : "cond_collapse"))}" aria-expanded="${collapsed ? "false" : "true"}">&#9662;</button>
           ${notBtn}
           <span class="cond-type" data-action="rule-cond-collapse" data-rule="${this._esc(rule.id)}" data-idx="${idx}">${this._esc(title)}</span>
           <span class="cond-summary" data-cond-summary="${idx}">${this._esc(this._condSummary(cond))}</span>
+          ${cond.type === "time_between" ? `<span class="cond-overlap-badge" data-cond-overlap="${idx}">${this._esc(overlap)}</span>` : ""}
           ${previewCell}
         </span>
         <span class="cond-head-right">
@@ -361,6 +462,8 @@ export const ConditionsMixin = (Base) => class extends Base {
   }
 
   async _refreshCondPreview() {
+    // Every 10 s too: the "now" line of the time line moves
+    if (this._expandedRule) this._refreshRuleTimeline(this._expandedRule);
     if (!this._config || !this._expandedRule || !this._condEditorTab()) {
       this._stopCondPreview();
       return;
@@ -446,6 +549,7 @@ export const ConditionsMixin = (Base) => class extends Base {
     cond.negate = !cond.negate;
     btn.classList.toggle("active", cond.negate);
     btn.closest(".condition-card")?.classList.toggle("negated", cond.negate);
+    this._refreshRuleTimeline(btn.dataset.rule);
     this._refreshCondPreview();
   }
 
@@ -586,6 +690,7 @@ export const ConditionsMixin = (Base) => class extends Base {
       }
       if (!rule.conditions[idx].params) rule.conditions[idx].params = {};
       rule.conditions[idx].params[key] = val;
+      if (rule.conditions[idx].type === "time_between") this._refreshRuleTimeline(ruleId);
     }
   }
 

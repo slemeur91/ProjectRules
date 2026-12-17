@@ -13,6 +13,8 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
+# The missing sun entity is reported once (it is read at every evaluation)
+_warned: set[str] = set()
 
 SUN_ENTITY_ID = "sun.sun"
 
@@ -29,8 +31,11 @@ def get_sun_position(hass: HomeAssistant) -> tuple[float, float] | None:
     """
     sun_state = hass.states.get(SUN_ENTITY_ID)
     if sun_state is None:
-        _LOGGER.warning("Sun entity not available")
+        if SUN_ENTITY_ID not in _warned:
+            _warned.add(SUN_ENTITY_ID)
+            _LOGGER.warning("Sun entity not available")
         return None
+    _warned.discard(SUN_ENTITY_ID)
 
     try:
         azimuth_val = sun_state.attributes.get("azimuth")

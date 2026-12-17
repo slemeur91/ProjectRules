@@ -47,7 +47,7 @@
     },
     "sensor": {
       "paused_targets": {
-        "name": "Cibles en pause"
+        "name": "Cibles hors de la règle"
       }
     }
   },
@@ -82,7 +82,7 @@
       "fields": {
         "path": {
           "name": "Chemin du fichier",
-          "description": "Emplacement du fichier. Il doit s'agir d'un fichier YAML (.yaml/.yml) dans le dossier rules du répertoire de configuration de Home Assistant ; les chemins relatifs y sont résolus."
+          "description": "Emplacement du fichier. Il doit s'agir d'un fichier YAML (.yaml/.yml) dans le dossier project_rules du répertoire de configuration de Home Assistant ; les chemins relatifs y sont résolus."
         }
       }
     },
@@ -92,7 +92,7 @@
       "fields": {
         "path": {
           "name": "Chemin du fichier",
-          "description": "Chemin du fichier de configuration à importer."
+          "description": "Chemin du fichier YAML à importer, dans le répertoire de configuration de Home Assistant. Un chemin relatif est cherché d'abord dans le dossier project_rules (où l'export écrit), puis dans le répertoire de configuration."
         }
       }
     }

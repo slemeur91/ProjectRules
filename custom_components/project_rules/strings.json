@@ -47,7 +47,7 @@
     },
     "sensor": {
       "paused_targets": {
-        "name": "Targets paused"
+        "name": "Targets outside the rule"
       }
     }
   },
@@ -82,7 +82,7 @@
       "fields": {
         "path": {
           "name": "File path",
-          "description": "Path to save the configuration file. Must be a YAML file (.yaml/.yml) inside the rules folder below the Home Assistant config directory; relative paths resolve there."
+          "description": "Path to save the configuration file. Must be a YAML file (.yaml/.yml) inside the project_rules folder below the Home Assistant config directory; relative paths resolve there."
         }
       }
     },
@@ -92,7 +92,7 @@
       "fields": {
         "path": {
           "name": "File path",
-          "description": "Path to the configuration file to import."
+          "description": "Path of the YAML file to import, inside the Home Assistant config directory. A relative path is looked for in the project_rules folder first (where the export writes), then in the config directory."
         }
       }
     }

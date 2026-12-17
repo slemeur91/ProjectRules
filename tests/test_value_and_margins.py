@@ -110,6 +110,21 @@ class TestValueNotReady:
 
 
 class TestNotAManualChange:
+    def test_switched_off_after_a_setting(self, hass) -> None:
+        """A set point then off: only "off" is checked (the set point may be gone)."""
+        checks = expected_checks([
+            Command("climate.set_temperature", {"temperature": 19}),
+            Command("climate.turn_off", {}),
+        ])
+        assert list(checks) == ["state"]
+        hass.states.async_set("climate.x", "off", {"temperature": None})
+        assert not mismatches(checks, hass.states.get("climate.x"))
+        # Off then a brightness: both are checked
+        checks = expected_checks([
+            Command("light.turn_off", {}), Command("light.turn_on", {"brightness": 128}),
+        ])
+        assert set(checks) == {"state", "@brightness"}
+
     @pytest.mark.parametrize(("attributes", "shown", "manual"), [
         ({"target_temp_step": 0.5}, 19.5, 19.0),
         ({"target_temp_step": 1}, 19, 20),

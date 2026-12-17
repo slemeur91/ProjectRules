@@ -233,27 +233,33 @@ class TestPause:
         await home.api(api.ws_target_resume, target_id=BUREAU, error="not_paused")
 
     @pytest.mark.asyncio
-    async def test_off_mode_only_respects(self, home) -> None:
-        home.storage.manual_pause_mode = "off"
+    async def test_former_off_mode_is_read_as_rule(self, home) -> None:
+        # "No pause" was merged into "until another rule wins"
+        home.storage._data["manual_pause_mode"] = "off"
+        assert home.storage.manual_pause_mode == "rule"
         await _confort(home)
         await home.later(11)
         home.manual(19)
         await home.settle()
-        assert not home.coordinator.executor.is_paused(BUREAU)
-        assert home.logged("manual_change") == ["temperature = 21.0 (19)"]
-        await home.cycle()
-        assert home.sent() == []
+        assert home.status()["mode"] == "rule"
+        assert home.status()["until"] is None
+        assert vol.Schema(SETTING_VALIDATORS["manual_pause_mode"])("off") == "rule"
+        with pytest.raises(vol.Invalid):
+            vol.Schema(SETTING_VALIDATORS["manual_pause_mode"])("never")
 
     @pytest.mark.asyncio
     async def test_project_override(self, home) -> None:
         await home.api(api.ws_project_update, project_id="maison",
+                       manual_pause={"mode": "duration", "minutes": 5})
+        assert home.storage.projects["maison"].manual_pause == {"mode": "duration", "minutes": 5}
+        await home.api(api.ws_project_update, project_id="maison",
                        manual_pause={"mode": "off", "minutes": None})
-        assert home.storage.projects["maison"].manual_pause == {"mode": "off", "minutes": None}
+        assert home.storage.projects["maison"].manual_pause == {"mode": "rule", "minutes": None}
         await _confort(home)
         await home.later(11)
         home.manual(19)
         await home.settle()
-        assert not home.coordinator.executor.is_paused(BUREAU)
+        assert home.status()["mode"] == "rule"
 
     @pytest.mark.asyncio
     async def test_safety_rule_ends_the_pause(self, home) -> None:
@@ -373,7 +379,7 @@ class TestEntities:
     @pytest.mark.asyncio
     async def test_sensor_and_resume_button(self, home) -> None:
         hass = home.hass
-        sensor, button = "sensor.maison_cibles_en_pause", "button.maison_reprendre"
+        sensor, button = "sensor.maison_cibles_hors_de_la_regle", "button.maison_reprendre"
         assert hass.states.get(sensor).state == "0"
         await _confort(home)
         await home.later(11)

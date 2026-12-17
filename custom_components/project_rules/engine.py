@@ -538,6 +538,10 @@ class RuleEngine:
                 return True
             case ConditionType.STATE_IS:
                 return params.get("state") is not None
+            case ConditionType.TIME_BETWEEN:
+                start = params.get("start_time") or params.get("start", "00:00")
+                end = params.get("end_time") or params.get("end", "23:59")
+                return _clock(start, 0) is not None and _clock(end, 59) is not None
             case _:
                 return True
 
@@ -933,15 +937,12 @@ class RuleEngine:
         start_str = condition.params.get("start_time") or condition.params.get("start", "00:00")
         end_str = condition.params.get("end_time") or condition.params.get("end", "23:59")
 
-        try:
-            start_parts = start_str.split(":")
-            end_parts = end_str.split(":")
-            start_time = time(int(start_parts[0]), int(start_parts[1]))
-            # End time includes seconds for full-minute coverage
-            end_sec = int(end_parts[2]) if len(end_parts) > 2 else 59
-            end_time = time(int(end_parts[0]), int(end_parts[1]), end_sec)
-        except (ValueError, IndexError):
+        start_clock, end_clock = _clock(start_str, 0), _clock(end_str, 59)
+        if start_clock is None or end_clock is None:
             return False
+        start_time = time(start_clock[0], start_clock[1])
+        # End time includes seconds for full-minute coverage
+        end_time = time(*end_clock)
 
         now = dt_util.now().time()
 

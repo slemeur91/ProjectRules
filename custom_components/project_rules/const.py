@@ -47,19 +47,25 @@ PAUSED_TARGETS_KEY: Final = "paused_targets"
 # does not make them start again (see RuleEngine)
 STABLE_SINCE_KEY: Final = "stable_since"
 
-# Check of the state after sending, and pause after a manual change
+# Check of the state after sending, and target left outside the rule after a
+# change made elsewhere (by hand or by another automation)
 DEFAULT_VERIFY_DELAY: Final = 60
 VERIFY_DELAY_MIN: Final = 10
 VERIFY_DELAY_MAX: Final = 3600
-# "off": the manual change is only respected (nothing sent until the next
-# winner); "duration": pause for the minutes; "rule": pause until another
-# rule wins; "first": whichever comes first
+# "duration": outside the rule for the minutes; "rule": until another rule
+# wins; "first": whichever comes first. The former "off" (only respected,
+# not followed) is read as "rule" (see pause_mode).
 PAUSE_MODE_OFF: Final = "off"
 PAUSE_MODE_DURATION: Final = "duration"
 PAUSE_MODE_RULE: Final = "rule"
 PAUSE_MODE_FIRST: Final = "first"
-PAUSE_MODES: Final = (PAUSE_MODE_OFF, PAUSE_MODE_DURATION, PAUSE_MODE_RULE, PAUSE_MODE_FIRST)
+PAUSE_MODES: Final = (PAUSE_MODE_DURATION, PAUSE_MODE_RULE, PAUSE_MODE_FIRST)
 DEFAULT_PAUSE_MODE: Final = PAUSE_MODE_FIRST
+
+
+def pause_mode(value: object) -> object:
+    """Mode as stored by any version: the former "off" is now "rule"."""
+    return PAUSE_MODE_RULE if value == PAUSE_MODE_OFF else value
 DEFAULT_PAUSE_MINUTES: Final = 60
 PAUSE_MINUTES_MIN: Final = 1
 PAUSE_MINUTES_MAX: Final = 1440

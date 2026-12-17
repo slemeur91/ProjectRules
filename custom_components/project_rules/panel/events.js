@@ -390,6 +390,7 @@ export const EventsMixin = (Base) => class extends Base {
     if (el.matches('[data-action="rule-field"][data-field="condition_operator"]')) {
       const rule = this._edRule(el.dataset.id);
       if (rule) rule.condition_operator = el.value;
+      this._refreshRuleTimeline(el.dataset.id);
       this.shadowRoot.querySelectorAll(".cond-group-sep").forEach(sep => {
         sep.textContent = this._t(el.value === "or" ? "rule_op_short_or" : "rule_op_short_and");
       });

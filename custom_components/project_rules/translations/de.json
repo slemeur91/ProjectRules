@@ -47,7 +47,7 @@
     },
     "sensor": {
       "paused_targets": {
-        "name": "Pausierte Ziele"
+        "name": "Ziele außerhalb der Regel"
       }
     }
   },
@@ -82,7 +82,7 @@
       "fields": {
         "path": {
           "name": "Dateipfad",
-          "description": "Speicherort der Datei. Muss eine YAML-Datei (.yaml/.yml) im Ordner rules unterhalb des Home-Assistant-Konfigurationsverzeichnisses sein; relative Pfade werden dort aufgelöst."
+          "description": "Speicherort der Datei. Muss eine YAML-Datei (.yaml/.yml) im Ordner project_rules unterhalb des Home-Assistant-Konfigurationsverzeichnisses sein; relative Pfade werden dort aufgelöst."
         }
       }
     },
@@ -92,7 +92,7 @@
       "fields": {
         "path": {
           "name": "Dateipfad",
-          "description": "Pfad zur zu importierenden Konfigurationsdatei."
+          "description": "Pfad der zu importierenden YAML-Datei im Home-Assistant-Konfigurationsverzeichnis. Ein relativer Pfad wird zuerst im Ordner project_rules gesucht (dorthin schreibt der Export), dann im Konfigurationsverzeichnis."
         }
       }
     }

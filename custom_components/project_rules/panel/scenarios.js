@@ -261,15 +261,15 @@ export const ScenariosMixin = (Base) => class extends Base {
     return html;
   }
 
-  // Pause after a manual change: the settings, or a mode of this project
+  // Change outside the rule: the settings, or a mode of this project
   _renderProjectPause(project) {
     const d = this._projPauseDraft && this._projPauseDraft.pid === project.id ? this._projPauseDraft : null;
     const saved = project.manual_pause || {};
     const mode = d ? d.mode : (saved.mode || "");
     const minutes = d ? d.minutes : (saved.minutes ?? "");
     const s = this._config.settings || {};
-    const def = this._t("pause_mode_settings").replace("{mode}", this._t("pause_mode_" + (s.manual_pause_mode || "first")));
-    const options = [["", def], ...["first", "duration", "rule", "off"].map(m => [m, this._t("pause_mode_" + m)])];
+    const def = this._t("pause_mode_settings").replace("{mode}", this._t("pause_mode_" + (s.manual_pause_mode === "off" ? "rule" : s.manual_pause_mode || "first")));
+    const options = [["", def], ...["first", "duration", "rule"].map(m => [m, this._t("pause_mode_" + m)])];
     return `<div class="rule-conditions-label"><span>${this._lucideIcon("pause", 14)} ${this._esc(this._t("proj_pause"))}</span></div>
       <div class="settings-hint">${this._esc(this._t("proj_pause_hint"))}</div>
       <div class="notify-block" data-proj-pause-block="${this._esc(project.id)}">
@@ -360,8 +360,9 @@ export const ScenariosMixin = (Base) => class extends Base {
       const m = /^(\d{1,2}):(\d{2})/.exec(String(v || ""));
       return m ? (parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) % 1440 : null;
     };
-    const a = parse(params.start_time ?? params.start ?? "00:00");
-    const b = parse(params.end_time ?? params.end ?? "23:59");
+    // Emptied: start and end of the day, as for the engine
+    const a = parse(params.start_time || params.start || "00:00");
+    const b = parse(params.end_time || params.end || "23:59");
     if (a === null || b === null) return null;
     return (min) => (a === b ? true : a <= b ? min >= a && min <= b : min >= a || min <= b);
   }

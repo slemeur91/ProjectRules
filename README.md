@@ -71,8 +71,8 @@ Projet
 
 Dans Home Assistant, chaque projet est un appareil avec une liste pour choisir
 le scénario (par exemple `select.eclairage_scenario`), un interrupteur, un
-capteur « Cibles en pause » et un bouton « Reprendre » (voir Vérification et
-changements manuels). Les
+capteur « Cibles hors de la règle » et un bouton « Reprendre » (voir
+Vérification et modifications hors de la règle). Les
 options de la liste sont les noms des scénarios : en renommer un oblige à
 adapter les automatisations qui le choisissent. Le service
 `project_rules.set_scenario` accepte aussi l'identifiant du scénario, qui ne change
@@ -90,6 +90,25 @@ ligne de 0 h à 24 h pour chaque règle qui a une condition « Heure comprise
 entre », dans l'ordre des priorités. Une plage plus pâle dépend aussi d'autres
 conditions, une plage hachurée est celle d'une règle désactivée dans ce
 scénario. Le trait rouge marque l'heure actuelle sur le scénario actif.
+
+### Frise d'une règle
+
+Dans l'éditeur d'une règle qui a une condition « Heure comprise entre », une
+frise de 0 h à 24 h s'affiche au-dessus des conditions et suit chaque
+modification :
+
+- une ligne par condition horaire, avec sa plage telle qu'elle est saisie
+  (hachurée pour une condition avec NON : elle est remplie en dehors de sa
+  plage) ;
+- une ligne « Règle » avec le résultat (opérateurs ET / OU, groupes et NON
+  compris), plus pâle là où la règle dépend aussi d'autres conditions, et le
+  trait rouge de l'heure actuelle ;
+- le résumé en heures, par exemple « Active : 00:00–17:59, 23:01–23:59 » pour
+  « NON 18:00–23:00 OU NON 08:00–23:00 » (la minute de fin d'une plage en
+  fait partie) ;
+- les plages qui se chevauchent, en orange sur la frise, sur les conditions
+  concernées et dans une phrase d'explication. C'est une simple indication :
+  un chevauchement peut être voulu, la règle s'enregistre quand même.
 
 ## Moteur
 
@@ -206,7 +225,7 @@ Les commandes sont envoyées **une fois** à une entité, quand la règle commen
 | Situation | Résultat |
 | --- | --- |
 | Une autre règle l'emporte | Ses commandes sont envoyées, même si elles sont identiques |
-| La même règle continue de l'emporter | Rien, sauf si la vérification trouve la commande perdue (voir plus bas) ; un changement manuel met la cible en pause |
+| La même règle continue de l'emporter | Rien, sauf si la vérification trouve la commande perdue (voir plus bas) ; une modification hors de la règle laisse la cible hors de la règle |
 | Plus aucune règle ne s'applique | Rien : la cible reste dans son état |
 | La règle s'applique de nouveau | Ses commandes sont renvoyées |
 | Le service ou les données d'une action changent | Rien ; « Exécuter maintenant » envoie la version enregistrée. Une action avec modèle est renvoyée si sa valeur calculée change |
@@ -241,11 +260,11 @@ et les changements de scénario sont pris en compte tout de suite.
 - Si Home Assistant ne signale pas d'erreur, Project Rules ne peut pas savoir que
   l'appareil n'a pas réagi.
 - **Sécurité** : même maintenue par un réarmement manuel, une règle de sécurité
-  ne renvoie pas ses commandes après un changement manuel.
+  ne renvoie pas ses commandes après une modification hors de la règle.
 
-### Vérification et changements manuels
+### Vérification et modifications hors de la règle
 
-![Règle avec une cible en pause après un changement manuel et le bouton Reprendre](images/regle-en-pause.png)
+![Règle avec une cible hors de la règle et le bouton Reprendre](images/regle-hors-de-la-regle.png)
 
 Réglages dans **Paramètres › Automatisation**. Après l'envoi, Project Rules attend le
 délai de vérification (60 s par défaut) puis compare l'état de la cible avec
@@ -255,17 +274,20 @@ ce que les commandes devaient donner :
 | --- | --- |
 | État attendu | Rien. La cible reste suivie |
 | Rien n'a bougé depuis l'envoi | Commande perdue : renvoyée, 2 fois au plus, puis « état jamais confirmé » |
-| Autre valeur | Changement manuel : la cible est mise en pause |
-| Retour d'« indisponible » dans un autre état | Commandes renvoyées, sans pause |
-| Changement plus tard, alors que l'état avait été confirmé | Changement manuel : pause |
+| Autre valeur | Modifiée hors de la règle : la cible est laissée hors de la règle |
+| Retour d'« indisponible » dans un autre état | Commandes renvoyées |
+| Changement plus tard, alors que l'état avait été confirmé | Modifiée hors de la règle |
 
-Une valeur arrondie au pas de l'appareil (19,3 °C affiché 19,5 °C) n'est pas un
-changement manuel. Une lumière avec une `transition` est vérifiée après la fin
-de celle-ci.
+« Hors de la règle » veut dire que la cible n'a plus l'état demandé par la
+règle, qu'elle ait été changée à la main ou par une autre automatisation :
+Project Rules ne sait pas qui l'a changée. Une valeur arrondie au pas de
+l'appareil (19,3 °C affiché 19,5 °C) n'est pas une modification. Une lumière
+avec une `transition` est vérifiée après la fin de celle-ci.
 
-Pendant une pause, la règle gagnante est suivie sans rien envoyer. La pause
-finit, selon le mode choisi (par défaut le premier des deux : 60 min ou
-changement de règle) :
+Tant que la cible est hors de la règle, la règle gagnante est suivie sans
+rien lui envoyer ; la règle elle-même continue d'agir sur ses autres cibles.
+La règle reprend la cible, selon le mode choisi (par défaut le premier des
+deux : 60 min ou changement de règle) :
 
 - à la fin de la durée, ou quand une autre règle l'emporte ;
 - quand la cible revient d'elle-même à l'état attendu (rien n'est envoyé) ;
@@ -273,33 +295,33 @@ changement de règle) :
 - avec le bouton **Reprendre** de la règle, ou « Exécuter maintenant » ;
 - avec le bouton **Reprendre** de l'appareil du projet dans Home Assistant
   (par exemple `button.chauffage_rdc_reprendre`), qui reprend toutes les
-  cibles en pause du projet. Il est refusé pendant les 2 minutes de
+  cibles hors de la règle du projet. Il est refusé pendant les 2 minutes de
   démarrage.
 
-Le capteur **Cibles en pause** du projet (par exemple
-`sensor.chauffage_rdc_cibles_en_pause`) donne leur nombre. Son attribut
-`targets` les liste : `entity_id`, `name`, `rule`, `mode` et `until` (fin de
-la pause en UTC, vide quand elle dure jusqu'au changement de règle). Il
-permet d'afficher les pauses sur un tableau de bord ou de déclencher une
-automatisation.
+Le capteur **Cibles hors de la règle** du projet (par exemple
+`sensor.chauffage_rdc_cibles_hors_de_la_regle`) donne leur nombre. Son
+attribut `targets` les liste : `entity_id`, `name`, `rule`, `mode` et `until`
+(heure de reprise en UTC, vide quand la cible attend le changement de
+règle). Il permet de les afficher sur un tableau de bord ou de déclencher une
+automatisation. Une installation existante garde son
+identifiant d'entité (`…_cibles_en_pause`) ; seul le nom affiché change.
 
-La règle qui l'emporte alors est appliquée. Le mode « Pas de pause »
-respecte le changement jusqu'à la règle suivante, comme sans vérification.
-Un changement manuel contre une règle de sécurité est seulement respecté.
-Chaque projet peut choisir son propre mode (onglet Projets, « Changements
-manuels »).
+La règle qui l'emporte alors est appliquée. Une modification contre une règle
+de sécurité est seulement respectée, jusqu'au changement de règle. Chaque
+projet peut choisir son propre mode (onglet Projets, « Modifications hors de
+la règle »). L'ancien mode « Pas de pause » est devenu « Hors de la règle
+jusqu'au changement de règle ».
 
 Seuls les services connus sont vérifiés : thermostats (consigne, mode),
 lumières (allumage, luminosité), interrupteurs et entrées booléennes,
 volets et vannes (ouverture, position), listes, nombres, textes, serrures,
 ventilateurs, humidificateurs. Les autres services (scripts, notifications…)
-ne sont jamais vérifiés ni mis en pause. Un volet ou une vanne encore en
+ne sont jamais vérifiés. Un volet ou une vanne encore en
 mouvement est vérifié quand il s'arrête. Pour un appareil sur pile, réglez
 le délai (jusqu'à 3600 s) au-delà de son intervalle de réveil, sinon la
-commande peut être renvoyée inutilement. Les pauses survivent à un
-redémarrage (une pause échue se termine après les 2 minutes de démarrage) ;
-un import les efface. Une automatisation qui modifie une cible est vue
-comme un changement manuel.
+commande peut être renvoyée inutilement. Une cible hors de la règle le reste
+après un redémarrage (si l'heure de reprise est passée, elle est reprise
+après les 2 minutes de démarrage) ; un import efface cet état.
 
 
 ## Choix automatique du scénario
@@ -365,9 +387,23 @@ projets sans conflit de cibles.
   `{minutes}` (le délai au début, le temps pendant lequel la règle a agi à la
   fin). Si ce temps est inconnu (règle qui agissait déjà lors d'un import), un
   message de fin qui contient `{minutes}` est remplacé par le texte par défaut.
+- **Modifié hors de la règle** : envoi quand une cible de la règle n'a plus
+  l'état demandé (voir Vérification et modifications hors de la règle). Les
+  cibles de la règle modifiées en même temps sont réunies dans une seule
+  notification : elle part 10 secondes après la dernière, 1 minute au plus
+  après la première. Textes possibles, en plus des précédents :
+  `{changes}` (pour chaque cible, l'état constaté et l'état demandé),
+  `{state}`, `{expected}` et `{until}` (quand la règle reprend la cible). Les
+  états sont traduits par Home Assistant. Exemple de texte par défaut :
+  « Confort : modification hors de la règle – Volet salon : position 40 %
+  (attendu : position 100 %). Reprise à 11:10 au plus tard. »
+- **Reprise par la règle** : envoi quand la règle reprend la cible (fin du
+  délai, retour à l'état attendu, bouton Reprendre). Texte possible en plus :
+  `{reason}`. Rien n'est envoyé quand c'est une autre règle qui prend la
+  cible : sa propre notification de début s'en charge.
 - Une règle peut avoir plusieurs notifications, chacune avec ses textes, ses
-  moments (début, fin) et une ou plusieurs destinations, qui reçoivent toutes
-  les mêmes textes.
+  moments (début, fin, modifié hors de la règle, reprise) et une ou plusieurs
+  destinations, qui reçoivent toutes les mêmes textes.
 - **Délai au début** (« si la règle agit toujours après … min », de 1 à
   1440) : la notification de début part à la fin du délai, seulement si la
   règle agit toujours, sans interruption. Si elle s'arrête avant, rien n'est
@@ -423,7 +459,7 @@ automatiquement :
 
 ## Journal
 
-![Onglet Journal : commandes, règles, pauses et changements de scénario](images/journal.png)
+![Onglet Journal : commandes, règles, modifications hors de la règle et changements de scénario](images/journal.png)
 
 Le journal garde 3 jours d'événements. Il se filtre par projet et par type
 d'événement (dont « Notification »). Avec un projet, les événements communs à tous les projets restent
@@ -439,15 +475,16 @@ projets ».
 | `sun.py` | Position et horaires du soleil |
 | `models.py` | Projets, scénarios, règles, conditions |
 | `commands.py` | Validation des actions et services autorisés |
-| `executor.py` | Envoi des commandes, attentes et nouveaux essais, vérification et pauses |
+| `executor.py` | Envoi des commandes, attentes et nouveaux essais, vérification et cibles hors de la règle |
 | `verify.py` | État attendu après chaque service |
 | `notify.py` | Canaux et envoi des notifications |
+| `target_notify.py` | Notifications des cibles modifiées hors de la règle et reprises |
 | `coordinator.py` | Cycle d'évaluation, suivi des entités, journal |
 | `latch.py` | Règles de sécurité à réarmement manuel |
 | `storage.py` | Stockage, import et export |
 | `entities.py` | Appareils et entités des projets |
 | `select.py`, `switch.py` | Liste du scénario et interrupteur de chaque projet |
-| `sensor.py`, `button.py`, `binary_sensor.py` | Capteur « Cibles en pause », boutons « Reprendre » et « Réarmer tout », capteur « Sécurité à réarmer » |
+| `sensor.py`, `button.py`, `binary_sensor.py` | Capteur « Cibles hors de la règle », boutons « Reprendre » et « Réarmer tout », capteur « Sécurité à réarmer » |
 | `api.py`, `services.py` | API WebSocket et services |
 | `panel/` | Panneau : règles, scénarios, paramètres, journal |
 | `i18n.py`, `strings.json`, `translations/` | Textes envoyés par Home Assistant (journal, notifications, erreurs) |

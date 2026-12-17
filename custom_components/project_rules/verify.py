@@ -174,6 +174,10 @@ def expected_checks(commands: list[Command]) -> dict[str, Check]:
     merged: dict[str, Check] = {}
     for command in commands:
         for check in _checks(command):
+            if check.key == STATE and check.value == "off" and not check.negate:
+                # Switched off: what was asked before (brightness, set
+                # point...) may no longer be shown, it is not checked
+                merged = {key: value for key, value in merged.items() if key == STATE}
             merged[check.key] = check
     return merged
 

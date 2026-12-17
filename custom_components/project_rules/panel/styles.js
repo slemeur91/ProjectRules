@@ -812,6 +812,25 @@ export const PANEL_STYLES = `
   .pl-seg.pl-maybe { opacity: 0.45; }
   .pl-seg.pl-off { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--ca-secondary-text) 45%, transparent) 0 3px, transparent 3px 6px); }
   .pl-now { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ca-error); }
+  .rule-timeline:empty { display: none; }
+  .rule-timeline { margin: 4px 0 10px; }
+  .tl-grid { display: grid; grid-template-columns: minmax(90px, 28%) minmax(0, 1fr); grid-auto-rows: auto; align-items: center; column-gap: 8px; row-gap: 5px; font-size: 12px; color: var(--ca-secondary-text); }
+  .tl-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl-result-name { color: var(--primary-text-color); font-weight: 500; }
+  .tl-bar { position: relative; height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--ca-secondary-text) 12%, transparent); }
+  .tl-result { height: 16px; margin-top: 4px; }
+  .tl-seg { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+  .tl-in { background: color-mix(in srgb, #378ADD 60%, transparent); }
+  .tl-out { background: repeating-linear-gradient(45deg, color-mix(in srgb, #378ADD 70%, transparent) 0 3px, transparent 3px 7px); box-shadow: inset 0 0 0 1px color-mix(in srgb, #378ADD 70%, transparent); }
+  .tl-on { background: color-mix(in srgb, #1D9E75 80%, transparent); }
+  .tl-on.tl-maybe { opacity: 0.4; }
+  .tl-band { position: absolute; top: -3px; bottom: -3px; pointer-events: none; background: color-mix(in srgb, #EF9F27 25%, transparent); border-left: 1.5px solid #BA7517; border-right: 1.5px solid #BA7517; }
+  .tl-summary { font-size: 13px; margin-top: 6px; }
+  .tl-warn { font-size: 13px; color: var(--ca-warning); background: color-mix(in srgb, #EF9F27 18%, transparent); border-radius: 6px; padding: 5px 10px; margin-top: 6px; }
+  .tl-legend { font-size: 11px; color: var(--ca-secondary-text); margin-top: 6px; }
+  .condition-card.cond-overlapping { box-shadow: inset 0 0 0 1.5px #BA7517; }
+  .cond-overlap-badge:empty { display: none; }
+  .cond-overlap-badge { font-size: 11px; color: var(--ca-warning); background: color-mix(in srgb, #EF9F27 22%, transparent); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
   .pl-foot { font-size: 12px; color: var(--ca-secondary-text); margin-top: 4px; }
   .sel-card { margin-top: 16px; }
   .sel-mode { display: flex; gap: 6px; margin-bottom: 8px; }

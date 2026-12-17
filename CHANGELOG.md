@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.1.4 (2026-12-17)
+
+- Notifications des règles : deux nouveaux moments, « Modifié hors de la
+  règle » (une cible n'a plus l'état demandé par la règle, quelle qu'en soit
+  l'origine) et « Reprise par la règle ». Les cibles modifiées
+  en même temps sont réunies dans une seule notification. Nouveaux textes
+  `{changes}`, `{state}`, `{expected}`, `{until}` et `{reason}`, avec les
+  états traduits par Home Assistant.
+- « Pause » et « changement manuel » deviennent « hors de la règle » partout
+  (panneau, journal, paramètres, capteur « Cibles hors de la règle »). Les
+  identifiants d'entité existants ne changent pas.
+- Le mode « Pas de pause » est fusionné avec « Hors de la règle jusqu'au
+  changement de règle » : la cible reste suivie, affichée et peut être
+  reprise. Les réglages existants sont convertis automatiquement.
+- Éditeur de règle : frise de 0 h à 24 h des conditions « Heure comprise
+  entre » (une ligne par condition, NON hachuré) et du résultat de la règle,
+  avec le résumé en heures et les plages qui se chevauchent signalées en
+  orange.
+- Corrections :
+  - une condition « Heure comprise entre » illisible (heure invalide dans
+    un fichier importé) n'est plus remplie quand elle a un NON ;
+  - une heure effacée compte pour le début ou la fin de la journée dans le
+    planning et la frise, comme pour le moteur ;
+  - une règle qui règle une consigne puis éteint la cible ne prend plus la
+    cible éteinte pour une modification hors de la règle ;
+  - `import_config` trouve un chemin relatif dans `/config/project_rules/`,
+    là où `export_config` écrit ; la description du service nommait encore
+    le dossier `rules` ;
+  - l'absence de l'entité `sun.sun` n'est plus signalée à chaque calcul
+    dans le journal de Home Assistant.
+- Documentation : page du wiki renommée « Vérification et modifications hors
+  de la règle », captures refaites.
+
 ## 0.1.3 (2026-12-15)
 
 - Icône et logo de l'intégration (`custom_components/project_rules/brand/`),

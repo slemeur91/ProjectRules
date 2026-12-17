@@ -7,6 +7,9 @@
 // Same limit as the server (MAX_RULE_NOTIFICATIONS)
 const MAX_NOTIFICATIONS = 20;
 const onStart = (n) => (n.on_start === undefined ? true : !!n.on_start);
+// Moments of a notification, in the order shown
+const MOMENTS = ["on_start", "on_end", "on_change", "on_resume"];
+const hasMoment = (n) => onStart(n) || MOMENTS.slice(1).some(k => n[k]);
 // Same limit as the server (NOTIFY_DELAY_MAX)
 const MAX_DELAY = 1440;
 // Delay of the start as typed: 0 when empty, null when invalid
@@ -64,9 +67,11 @@ export const NotifyMixin = (Base) => class extends Base {
       </div>`;
     if (!open) return html + "</div>";
 
-    const start = onStart(n), end = !!n.on_end, chosen = n.channels || [];
+    const start = onStart(n), end = !!n.on_end, change = !!n.on_change, resume = !!n.on_resume;
+    const chosen = n.channels || [];
     const error = (shown, key) => (shown ? `<div class="notify-missing">${this._esc(this._t(key))}</div>` : "");
     const moment = (key, checked, extra = "") => `<div class="notify-moment"><label><input type="checkbox" data-action="notify-moment" ${at} data-key="${key}"${checked ? " checked" : ""}> ${this._t("rule_notify_" + key)}</label>${extra}</div>`;
+    const hint = (key) => `<div class="notify-moment-hint">${this._esc(this._t(key))}</div>`;
     // The delay belongs to the start only: it sits on its line
     const [before, after] = this._t("rule_notify_delay").split("{input}");
     const delay = start ? `<span class="notify-delay">— ${this._esc(before)}<input type="text" inputmode="numeric" maxlength="4" data-action="notify-delay" ${at} value="${this._esc(n.start_delay || "")}" placeholder="—" aria-label="${this._esc(this._t("rule_notify_delay_label"))}">${this._esc(after)}</span>` : "";
@@ -78,11 +83,14 @@ export const NotifyMixin = (Base) => class extends Base {
         <div class="multi-select">${this._notifyChannels(n).map(c => `<button class="ms-item${chosen.includes(c.id) ? " selected" : ""}${c.missing ? " chip-error" : ""}" aria-pressed="${chosen.includes(c.id)}" data-action="notify-channel" ${at} data-channel="${this._esc(c.id)}">${this._esc(c.name)}</button>`).join("")}</div>
         ${error(!chosen.length, "rule_notify_need_channel")}</div>
       <div><div class="notify-label">${this._esc(this._t("rule_notify_when"))}</div>
-        <div class="notify-moments">${moment("on_start", start, delay)}${delayHint}${moment("on_end", end, endNow)}</div>
-        ${error(!start && !end, "rule_notify_need_moment")}${error(start && startDelay(n) === null, "rule_notify_bad_delay")}</div>
+        <div class="notify-moments">${moment("on_start", start, delay)}${delayHint}${moment("on_end", end, endNow)}
+          ${moment("on_change", change)}${hint("rule_notify_on_change_hint")}${moment("on_resume", resume)}${hint("rule_notify_on_resume_hint")}</div>
+        ${error(!hasMoment(n), "rule_notify_need_moment")}${error(start && startDelay(n) === null, "rule_notify_bad_delay")}</div>
       <div class="form-group"><label>${this._t("rule_notify_title")}</label><input type="text" maxlength="1000" data-action="notify-text" ${at} data-key="title" aria-label="${this._esc(this._t("rule_notify_title"))}" value="${this._esc(n.title || "")}" placeholder="{project}"></div>
-      ${textarea("message", "rule_notify_message")}
+      ${start || end ? textarea("message", "rule_notify_message") : ""}
       ${start && end ? textarea("message_end", "rule_notify_message_end") : ""}
+      ${change ? textarea("message_change", "rule_notify_message_change") : ""}
+      ${resume ? textarea("message_resume", "rule_notify_message_resume") : ""}
     </div>`;
     return html + "</div>";
   }
@@ -91,9 +99,9 @@ export const NotifyMixin = (Base) => class extends Base {
   _notifySummary(n) {
     const names = this._notifyChannels(n).filter(c => (n.channels || []).includes(c.id)).map(c => c.name);
     const delay = onStart(n) ? startDelay(n) : 0;
-    const moments = [onStart(n) && "on_start", n.on_end && "on_end"].filter(Boolean).map(k => this._t("rule_notify_" + k)
+    const moments = MOMENTS.filter(k => (k === "on_start" ? onStart(n) : n[k])).map(k => this._t("rule_notify_" + k)
       + (k === "on_start" && delay ? ", " + this._t("rule_notify_after").replace("{n}", delay) : ""));
-    const text = String(n.message || "").trim();
+    const text = String((onStart(n) || n.on_end ? n.message : n.message_change || n.message_resume) || "").trim();
     return [
       names.join(", ") || this._t("rule_notify_need_channel"),
       moments.join(" + ") || this._t("rule_notify_need_moment"),
@@ -129,7 +137,8 @@ export const NotifyMixin = (Base) => class extends Base {
       const channels = this._notifyChannels({});
       insert(list.length, {
         channels: channels.length === 1 ? [channels[0].id] : [], on_start: true, on_end: false,
-        start_delay: "", title: "", message: "", message_end: "",
+        on_change: false, on_resume: false, start_delay: "", title: "", message: "", message_end: "",
+        message_change: "", message_resume: "",
       });
     } else if (!n) {
       return;
@@ -185,7 +194,7 @@ export const NotifyMixin = (Base) => class extends Base {
     const list = rule.notify || [];
     for (let idx = 0; idx < list.length; idx++) {
       if (!(list[idx].channels || []).length) return { idx, key: "rule_notify_need_channel" };
-      if (!onStart(list[idx]) && !list[idx].on_end) return { idx, key: "rule_notify_need_moment" };
+      if (!hasMoment(list[idx])) return { idx, key: "rule_notify_need_moment" };
       if (onStart(list[idx]) && startDelay(list[idx]) === null) return { idx, key: "rule_notify_bad_delay" };
     }
     return null;
@@ -205,6 +214,9 @@ export const NotifyMixin = (Base) => class extends Base {
       start_delay: onStart(n) ? startDelay(n) || 0 : 0,
       title: String(n.title || "").trim(), message: String(n.message || "").trim(),
       message_end: String(n.message_end || "").trim(),
+      on_change: !!n.on_change, on_resume: !!n.on_resume,
+      message_change: n.on_change ? String(n.message_change || "").trim() : "",
+      message_resume: n.on_resume ? String(n.message_resume || "").trim() : "",
     }));
   }
 };

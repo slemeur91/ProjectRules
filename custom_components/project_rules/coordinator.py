@@ -42,6 +42,7 @@ from .models import SCENARIO_MODE_AUTO, Rule, RuleMatch
 from .notify import Notifier, default_text
 from .storage import ActivityLogStorage, RulesStorage
 from .sun import SUN_ENTITY_ID
+from .target_notify import TargetNotices
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -98,6 +99,8 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         self.engine.stable_max_gap = max(180.0, 3.0 * scan_interval)
         self.executor = CommandExecutor(self)
         self.notifier = Notifier(self)
+        # Targets changed outside their rule, and taken back (grouped)
+        self.target_notices = TargetNotices(self)
         # Projects whose scenario was just changed by the automatic selection
         self._auto_switched: set[str] = set()
         # Integration version shown in the panel, set by async_setup_api()
@@ -476,13 +479,8 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         """Send notifications of a rule; since: start of the rule, for {minutes} at the end."""
         if not notifications:
             return
-        project = self.storage.projects.get(rule.project_id)
-        scenario = self.storage.scenarios.get(self.storage.active_scenario_of(rule.project_id) or "")
         values = {
-            "project": project.name if project else "",
-            "scenario": scenario.name if scenario else "",
-            "rule": rule.name,
-            "targets": self.notifier.entity_names(targets),
+            **self._notify_values(rule, targets),
             "minutes": "" if since is None else str(round((_wall_now() - since) / 60)),
         }
         for notify in notifications:
@@ -499,6 +497,38 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
                 message or default_text(self, "notify_rule_start" if started else "notify_rule_end"),
                 values,
                 {"rule_id": rule.id, "rule_name": rule.name, "moment": "start" if started else "end"},
+            )
+
+    def _notify_values(self, rule: Rule, targets: list[str]) -> dict[str, str]:
+        """{placeholders} common to every notification of a rule."""
+        project = self.storage.projects.get(rule.project_id)
+        scenario = self.storage.scenarios.get(self.storage.active_scenario_of(rule.project_id) or "")
+        return {
+            "project": project.name if project else "",
+            "scenario": scenario.name if scenario else "",
+            "rule": rule.name,
+            "targets": self.notifier.entity_names(targets),
+        }
+
+    @callback
+    def notify_target(self, rule_id: str, moment: str, target_id: str, info: dict[str, Any]) -> None:
+        """A target was changed outside its rule ("change") or taken back ("resume")."""
+        if not self._ha_stopping:
+            self.target_notices.add(rule_id, moment, target_id, info)
+
+    def notify_rule_moment(
+        self, rule: Rule, moment: str, targets: list[str],
+        notifications: list[dict[str, Any]], message_key: str, values: dict[str, str],
+    ) -> None:
+        """Send the notifications of a rule for its targets (see target_notify)."""
+        values = {**self._notify_values(rule, targets), "minutes": "", **values}
+        for notify in notifications:
+            self.notifier.send(
+                notify["channels"],
+                notify["title"] or default_text(self, "notify_title"),
+                notify.get(message_key) or default_text(self, f"notify_rule_{moment}"),
+                values,
+                {"rule_id": rule.id, "rule_name": rule.name, "moment": moment},
             )
 
     def _empty_result(self) -> dict[str, Any]:
@@ -522,6 +552,7 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         self._persist_latches()
         self.engine.rename_rule(old_id, new_id)
         self.executor.rename_rule(old_id, new_id)
+        self.target_notices.rename_rule(old_id, new_id)
         notified = self.storage._data.get(NOTIFIED_RULES_KEY)
         if isinstance(notified, list) and old_id in notified:
             self.storage._data[NOTIFIED_RULES_KEY] = sorted(
@@ -648,6 +679,7 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
             self._unsub_grace_end = None
         self._cancel_time_change()
         self._cancel_notify_delay()
+        self.target_notices.cancel()
         self._clear_state_tracking()
         await self.executor.async_stop()
         # Supersede pending debounced saves to prevent data loss
