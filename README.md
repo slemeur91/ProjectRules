@@ -42,6 +42,23 @@ Après une mise à jour, redémarrez Home Assistant puis rechargez la page du
 panneau. Pour désinstaller, supprimez d'abord l'intégration dans **Appareils et
 services**, puis ses fichiers (avec HACS ou à la main).
 
+## État
+
+![Onglet État : règle et statut de chaque cible, projet par projet](images/etat.png)
+
+L'onglet **État** s'ouvre en premier. Pour chaque projet, il donne le scénario
+actif et depuis quand, puis une ligne par cible :
+
+- son état actuel (consigne et température mesurée d'un thermostat, position
+  d'un volet…) et, quand elle diffère, la valeur attendue par sa règle ;
+- la règle qui la pilote, avec un lien vers cette règle ;
+- son statut : appliquée (depuis combien de temps), hors de la règle (avec
+  **Reprendre**), en cours, en échec (avec **Renvoyer**, qui renvoie les
+  commandes à cette seule cible), sécurité verrouillée (avec **Réarmer**) ou
+  libre (aucune règle).
+
+Un résumé en haut compte les cibles par statut.
+
 ## Projets
 
 ![Onglet Projets avec deux projets de chauffage et leurs scénarios](images/projets.png)
@@ -486,7 +503,7 @@ projets ».
 | `select.py`, `switch.py` | Liste du scénario et interrupteur de chaque projet |
 | `sensor.py`, `button.py`, `binary_sensor.py` | Capteur « Cibles hors de la règle », boutons « Reprendre » et « Réarmer tout », capteur « Sécurité à réarmer » |
 | `api.py`, `services.py` | API WebSocket et services |
-| `panel/` | Panneau : règles, scénarios, paramètres, journal |
+| `panel/` | Panneau : état, règles, scénarios, paramètres, journal |
 | `i18n.py`, `strings.json`, `translations/` | Textes envoyés par Home Assistant (journal, notifications, erreurs) |
 | `brand/` | Icône et logo de l'intégration (`icon.png`, `logo.png` et leurs versions `@2x`), demandés par HACS |
 

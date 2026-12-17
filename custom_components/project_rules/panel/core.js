@@ -4,6 +4,8 @@ import { PANEL_STYLES } from "./styles.js";
 
 // Tabs showing one project at a time
 const PROJECT_TABS = ["rules", "scenarios"];
+// Tabs refreshed on every update of the rule engine
+const LIVE_TABS = ["status", ...PROJECT_TABS];
 
 export class PanelCore extends HTMLElement {
   constructor() {
@@ -13,7 +15,7 @@ export class PanelCore extends HTMLElement {
     this._hass = null;
     this._panel = null;
     this._config = null;
-    this._activeTab = "rules";
+    this._activeTab = "status";
     this._expandedRule = null;
     this._addingRule = false;
     this._addingScenario = false;
@@ -197,7 +199,7 @@ export class PanelCore extends HTMLElement {
     // Dedicated WebSocket subscription (no bus event, so nothing is written
     // to the recorder database on every update cycle).
     const pending = this._hass.connection.subscribeMessage(() => {
-      if (!this.isConnected || !PROJECT_TABS.includes(this._activeTab) || !this._config) return;
+      if (!this.isConnected || !LIVE_TABS.includes(this._activeTab) || !this._config) return;
       // Debounce 500 ms, but refresh at least every 3 s while events keep coming
       const now = Date.now();
       if (!this._eventDebounceStart) this._eventDebounceStart = now;
@@ -240,12 +242,12 @@ export class PanelCore extends HTMLElement {
   // Winning rules or commands changed: refresh the list, or only the live
   // parts of its rows while something is being edited.
   async _refreshLive() {
-    if (!PROJECT_TABS.includes(this._activeTab) || this._dragRuleId) return;
+    if (!LIVE_TABS.includes(this._activeTab) || this._dragRuleId) return;
     const epoch = this._cfgEpoch;
     try {
       const result = await this._ws("project_rules/config");
       // Outdated answer: configuration changed meanwhile
-      if (!result || epoch !== this._cfgEpoch || !PROJECT_TABS.includes(this._activeTab) || this._dragRuleId) return;
+      if (!result || epoch !== this._cfgEpoch || !LIVE_TABS.includes(this._activeTab) || this._dragRuleId) return;
       // A field in use (open drop-down list, text being typed) would be
       // rebuilt, closing the list: only the live parts change, the full
       // render waits until the focus leaves the field.
@@ -256,7 +258,7 @@ export class PanelCore extends HTMLElement {
         this._config.active_rules = result.active_rules;
         for (const [id, p] of Object.entries(result.projects || {})) {
           const own = (this._config.projects || {})[id];
-          if (own) own.active_scenario_id = p.active_scenario_id;
+          if (own) Object.assign(own, { active_scenario_id: p.active_scenario_id, scenario_since: p.scenario_since });
         }
         this._patchLive();
         if (inUse) this._liveRenderPending = true;
@@ -602,7 +604,7 @@ export class PanelCore extends HTMLElement {
   }
 
   _renderTabsContent() {
-    const tabs = [...PROJECT_TABS, "settings", "log"];
+    const tabs = ["status", ...PROJECT_TABS, "settings", "log"];
     let html = '';
     for (const tab of tabs) {
       const isActive = this._activeTab === tab;
@@ -711,6 +713,7 @@ export class PanelCore extends HTMLElement {
 
   _renderTab() {
     switch (this._activeTab) {
+      case "status": return this._renderStatus();
       case "rules": return this._renderRules();
       case "scenarios": return this._renderScenarios();
       case "settings": return this._renderSettings();

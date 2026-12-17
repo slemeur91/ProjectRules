@@ -129,6 +129,12 @@ export const EventsMixin = (Base) => class extends Base {
       case "rule-execute": this._onRuleExecute(actionEl.dataset.id); break;
       case "target-rearm": this._onTargetRearm(actionEl.dataset.id); break;
       case "target-resume": this._onTargetResume(actionEl.dataset.id); break;
+      case "target-execute": this._onTargetExecute(actionEl.dataset.id); break;
+      case "status-toggle": this._onStatusToggle(actionEl.dataset.id); break;
+      case "status-goto-rule":
+        e.preventDefault();
+        this._onStatusGotoRule(actionEl.dataset.id);
+        break;
       case "proj-pause-save": this._onProjPauseSave(); break;
       case "day-toggle": this._onDayToggle(actionEl); break;
       case "multiselect-toggle": this._onMultiselectToggle(actionEl); break;

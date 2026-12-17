@@ -88,6 +88,15 @@ def _now() -> float:
     return dt_util.utcnow().timestamp()
 
 
+def _plain(value: Any) -> Any:
+    """A value the panel can receive as it is (JSON)."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    return str(value)
+
+
 def _readable(state: State | None) -> bool:
     """Whether the state of a target can be compared."""
     return state is not None and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
@@ -679,6 +688,16 @@ class CommandExecutor:
         except ValueError:
             return {}
         return expected_checks(commands)
+
+    def wrong_values(self, target_id: str, rule_id: str | None) -> list[dict[str, Any]]:
+        """Values a rule asks now that the target does not have, for the panel."""
+        state = self._coordinator.hass.states.get(target_id)
+        if rule_id is None or not _readable(state):
+            return []
+        return [
+            {"key": check.key, "value": _plain(check.value), "negate": check.negate}
+            for check in mismatches(self._expected_now(target_id, rule_id), state)
+        ]
 
     def _resume_if_matching(self, target_id: str) -> None:
         """End the pause when the target is back to what its winner wants."""

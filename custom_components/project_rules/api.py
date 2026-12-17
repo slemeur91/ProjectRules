@@ -104,6 +104,10 @@ def _unique_id(base_id: str, existing: dict[str, Any]) -> str:
     return f"{base_id}_{counter}"
 
 
+# Command statuses whose live target tells the values asked
+_SHOW_EXPECTED = frozenset({"paused", "failed", "unconfirmed"})
+
+
 def _build_config_response(
     storage: RulesStorage, coordinator: RulesCoordinator | None = None,
 ) -> dict[str, Any]:
@@ -133,10 +137,17 @@ def _build_config_response(
                         status.setdefault(rule.id, {})[str(idx)] = engine.ha_condition_status(cond)
         result["condition_status"] = status
         result["active_rules"] = coordinator.get_active_rules()
-        result["live_targets"] = {
-            target_id: {**live, "command": coordinator.executor.status(target_id)}
-            for target_id, live in coordinator.get_live_targets().items()
-        }
+        live_targets: dict[str, Any] = {}
+        for target_id, live in coordinator.get_live_targets().items():
+            command = coordinator.executor.status(target_id)
+            item = {**live, "command": command}
+            if command and command.get("status") in _SHOW_EXPECTED:
+                # What the winner asks, where the target differs
+                item["expected"] = coordinator.executor.wrong_values(target_id, live.get("rule_id"))
+            live_targets[target_id] = item
+        result["live_targets"] = live_targets
+        for project_id, project in result["projects"].items():
+            project["scenario_since"] = coordinator.scenario_since(project_id)
     return result
 
 
@@ -408,6 +419,30 @@ async def ws_target_resume(
     if not coordinator.executor.resume(msg["target_id"]):
         connection.send_error(msg["id"], "not_paused", "The target is not paused")
         return
+    connection.send_result(msg["id"], _build_config_response(storage, coordinator))
+
+
+async def ws_target_execute(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    storage: RulesStorage,
+    coordinator: RulesCoordinator,
+) -> None:
+    """Handle project_rules/target/execute: send the commands of its winner again."""
+    if coordinator.in_startup_grace:
+        connection.send_error(msg["id"], "starting", "Startup in progress")
+        return
+    await coordinator.async_refresh()
+    target_id = msg["target_id"]
+    rule_id = (coordinator.get_live_targets().get(target_id) or {}).get("rule_id")
+    if rule_id is None:
+        connection.send_error(msg["id"], "no_rule", "No rule wins the target")
+        return
+    if not coordinator.executor.commands_for(rule_id, target_id):
+        connection.send_error(msg["id"], "no_command", "No command for this target")
+        return
+    coordinator.executor.execute(target_id, rule_id)
     connection.send_result(msg["id"], _build_config_response(storage, coordinator))
 
 
@@ -1110,6 +1145,11 @@ def async_setup_api(
         (
             f"{DOMAIN}/target/resume",
             ws_target_resume,
+            {vol.Required("target_id"): str},
+        ),
+        (
+            f"{DOMAIN}/target/execute",
+            ws_target_execute,
             {vol.Required("target_id"): str},
         ),
         (

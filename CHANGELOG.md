@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.5 (2026-12-17)
+
+- Panneau : nouvel onglet « État », ouvert en premier. Pour chaque projet,
+  le scénario actif et depuis quand, puis une ligne par cible : son état
+  actuel (et la valeur attendue quand elle diffère), la règle qui la pilote
+  (lien vers la règle), son statut (appliquée depuis…, hors de la règle,
+  en cours, en échec, sécurité verrouillée, libre) avec les boutons
+  Reprendre, Renvoyer et Réarmer. Résumé des statuts en haut, affichage sur
+  deux colonnes sur mobile. Les heures « depuis » sont gardées après un
+  redémarrage de Home Assistant.
+- API WebSocket : `project_rules/target/execute` renvoie les commandes de la
+  règle gagnante à une seule cible ; `project_rules/config` donne aussi,
+  pour chaque cible, depuis quand sa règle la pilote et, pour une cible hors
+  de la règle ou en échec, les valeurs attendues, et pour chaque projet
+  depuis quand son scénario est actif.
+
 ## 0.1.4 (2026-12-17)
 
 - Notifications des règles : deux nouveaux moments, « Modifié hors de la

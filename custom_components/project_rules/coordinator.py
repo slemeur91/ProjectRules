@@ -31,7 +31,9 @@ from .const import (
     NOTIFIED_RULES_KEY,
     NOTIFY_SINCE_KEY,
     REFRESH_COOLDOWN,
+    RULE_SINCE_KEY,
     SCENARIO_CHOICE_KEY,
+    SCENARIO_SINCE_KEY,
     SIGNAL_DATA_UPDATED,
     STARTUP_GRACE_PERIOD,
 )
@@ -216,6 +218,11 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         targets = set(self.storage.target_ids)
         for target_id in set(self._last_matching_rules) - targets:
             self._last_matching_rules.pop(target_id)
+        since = self.storage._data.get(RULE_SINCE_KEY)
+        if isinstance(since, dict) and set(since) - targets:
+            for target_id in set(since) - targets:
+                since.pop(target_id)
+            self.storage.schedule_save()
         self.engine.forget_targets_except(targets)
         self._forget_latches_except(targets)
         self.executor.forget_targets_except(targets)
@@ -290,6 +297,7 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
                 "no_action": bool(match and match.no_action),
                 "safety_latched": self._safety_latched.get(target_id),
                 "rearm_blocked": rearm_blocked,
+                "since": self._since_iso(RULE_SINCE_KEY, target_id),
             }
         self._schedule_time_change()
         if not in_grace:
@@ -559,6 +567,11 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
                 new_id if rid == old_id else rid for rid in notified
             )
             self.storage.schedule_save()
+        rule_since = self.storage._data.get(RULE_SINCE_KEY)
+        if isinstance(rule_since, dict):
+            for entry in rule_since.values():
+                if isinstance(entry, list) and entry and entry[0] == old_id:
+                    entry[0] = new_id
         since = self.storage._data.get(NOTIFY_SINCE_KEY)
         if isinstance(since, dict) and old_id in since:
             since[new_id] = since.pop(old_id)
@@ -616,6 +629,7 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         previous = self._last_scenarios
         self._last_scenarios = {pid: storage.active_scenario_of(pid) for pid in storage.projects}
         auto, self._auto_switched = self._auto_switched, set()
+        self._record_since(SCENARIO_SINCE_KEY, self._last_scenarios)
 
         def name(scenario_id: str) -> str:
             scenario = storage.scenarios.get(scenario_id)
@@ -644,9 +658,55 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
                     {"project_id": project_id, "moment": "scenario"},
                 )
 
+    def _record_since(
+        self, key: str, current: dict[str, str | None], *, prune: bool = True
+    ) -> None:
+        """Record when each item got its current value (kept across restarts).
+
+        prune: current holds every item, the others are forgotten.
+        """
+        since = self.storage._data.get(key)
+        if not isinstance(since, dict):
+            since = self.storage._data[key] = {}
+        changed = False
+        if prune:
+            for item in set(since) - set(current):
+                since.pop(item)
+                changed = True
+        now = _wall_now()
+        for item, value in current.items():
+            entry = since.get(item)
+            if value is None:
+                changed = since.pop(item, None) is not None or changed
+            elif not (isinstance(entry, list) and len(entry) == 2 and entry[0] == value):
+                since[item] = [value, now]
+                changed = True
+        if changed:
+            self.storage.schedule_save()
+
+    def _since_iso(self, key: str, item: str) -> str | None:
+        """When an item got its current value (ISO), None when unknown."""
+        since = self.storage._data.get(key)
+        entry = since.get(item) if isinstance(since, dict) else None
+        if not (isinstance(entry, list) and len(entry) == 2):
+            return None
+        try:
+            return dt_util.utc_from_timestamp(float(entry[1])).isoformat()
+        except (TypeError, ValueError, OverflowError, OSError):
+            return None
+
+    def scenario_since(self, project_id: str) -> str | None:
+        """Since when a project has its active scenario (ISO)."""
+        return self._since_iso(SCENARIO_SINCE_KEY, project_id)
+
     def _log_rule_change(self, target_id: str, match: RuleMatch | None) -> None:
         """Write a new winning rule of a target to the activity log."""
         rule_id = match.rule_id if match else None
+        # Every cycle, so an entry left from before a restart is corrected
+        # too; not during the startup grace, whose winners may only last
+        # until the entities are back (the stored start would be lost)
+        if not self.in_startup_grace:
+            self._record_since(RULE_SINCE_KEY, {target_id: rule_id}, prune=False)
         if rule_id == self._last_matching_rules.get(target_id):
             return
         self._last_matching_rules[target_id] = rule_id

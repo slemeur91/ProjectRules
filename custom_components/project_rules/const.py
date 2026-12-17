@@ -40,6 +40,11 @@ NOTIFIED_RULES_KEY: Final = "notified_rules"
 NOTIFY_SINCE_KEY: Final = "notify_since"
 # Delay of a start notification (minutes; 0: right away)
 NOTIFY_DELAY_MAX: Final = 1440
+# Same: since when each target follows its winning rule (target id ->
+# [rule id, timestamp]) and each project its active scenario (project id ->
+# [scenario id, timestamp]), for the status tab. Wall clock.
+RULE_SINCE_KEY: Final = "rule_since"
+SCENARIO_SINCE_KEY: Final = "scenario_since"
 # Same: targets paused after a manual change (target id -> pause, see
 # CommandExecutor)
 PAUSED_TARGETS_KEY: Final = "paused_targets"

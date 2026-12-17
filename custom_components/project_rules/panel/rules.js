@@ -110,7 +110,7 @@ export const RulesMixin = (Base) => class extends Base {
       const matchedTargets = activeRules[r.id] || [];
       const isActive = matchedTargets.length > 0;
 
-      const activeClass = isActive ? " rule-active" : "";
+      const activeClass = (isActive ? " rule-active" : "") + (this._flashRule === r.id ? " st-flash" : "");
       // The row and its editor in one frame, like a scenario card
       html += `<div class="rule-block${activeClass}${isExpanded ? " expanded" : ""}">`;
       html += filtering
