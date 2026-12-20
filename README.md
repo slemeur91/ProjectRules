@@ -140,8 +140,9 @@ modification :
 - **Règles** classées par priorité dans chaque projet : pour chaque cible, la
   règle remplie la plus prioritaire l'emporte. Elle peut l'emporter pour
   certaines de ses entités seulement. Les règles indépendantes du scénario
-  passent toujours avant celles qui en dépendent. Une règle sans action ne s'applique à
-  rien.
+  passent toujours avant celles qui en dépendent ; ces dernières sont regroupées
+  par scénario, dans des groupes repliables. Une règle sans action ne s'applique
+  à rien.
 - **Conditions** en groupes ET/OU, inversables (NON), avec durée de stabilité
   et hystérésis : soleil (élévation), température, heures, aube, lever,
   coucher, crépuscule, état ou valeur d'une entité (son nom et son état actuel

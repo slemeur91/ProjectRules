@@ -159,13 +159,14 @@ export const EventsMixin = (Base) => class extends Base {
         const next = this._expandedRule === actionEl.dataset.id ? null : actionEl.dataset.id;
         this._confirmLeaveRule(() => {
           this._setExpandedRule(next);
+          this._expandedList = actionEl.dataset.list;
           this._render();
           if (this._expandedRule) this._startCondPreview(); else this._stopCondPreview();
         });
         break;
       }
       case "rule-prio-up":
-      case "rule-prio-down": this._onRuleMove(actionEl.dataset.id, action === "rule-prio-up" ? -1 : 1); break;
+      case "rule-prio-down": this._onRuleMove(actionEl.dataset.id, action === "rule-prio-up" ? -1 : 1, actionEl.dataset.list); break;
       case "rule-delete": this._onRuleDelete(actionEl.dataset.id); break;
       case "rule-duplicate": {
         const id = actionEl.dataset.id;
@@ -217,9 +218,11 @@ export const EventsMixin = (Base) => class extends Base {
         actionEl.setAttribute("aria-expanded", open ? "true" : "false");
         break;
       }
-      case "rule-add-start": this._addingRule = actionEl.dataset.section; this._render(); break;
+      case "rule-list-toggle": this._onRuleListToggle(actionEl.dataset.list); break;
+      case "rule-add-start": this._addingRule = actionEl.dataset.list; this._render(); break;
       case "rule-filter-clear":
         this._ruleFilter = { target: "", scenario: "" };
+        this._ruleOpenFiltered = {};
         this._render();
         break;
       case "rule-add-cancel": this._addingRule = false; this._render(); break;
@@ -342,6 +345,7 @@ export const EventsMixin = (Base) => class extends Base {
       const value = el.value || "";
       const apply = () => {
         this._ruleFilter[key] = value;
+        this._ruleOpenFiltered = {};
         // The open rule is closed when the new filter no longer shows it
         const open = this._expandedRule && (this._config.rules || {})[this._expandedRule];
         const f = this._effectiveRuleFilter();

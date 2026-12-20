@@ -1375,9 +1375,19 @@ export const PANEL_STYLES = `
     font-size: 12px;
     color: var(--ca-secondary-text);
   }
-  .rule-section-head { margin: 24px 0 10px; font-size: 12px; color: var(--ca-secondary-text); }
-  .rule-section-head h3 { margin: 0 0 2px; font-size: 16px; font-weight: 600; color: var(--primary-text-color);
-    display: flex; align-items: center; gap: 8px; }
+  .rule-section { margin-top: 20px; }
+  .rule-section-head, .rule-group-title { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 0;
+    border: 0; background: none; color: var(--primary-text-color); font: inherit; text-align: left; cursor: pointer; }
+  .rule-section-title { font-size: 16px; font-weight: 600; }
+  .rule-section-hint { margin: 0 0 10px; font-size: 12px; color: var(--ca-secondary-text); }
+  .rule-section:not(.open) > .rule-section-head .project-chevron,
+  .rule-group:not(.open) > .rule-group-title .project-chevron { transform: rotate(-90deg); }
+  .rule-group { margin-bottom: 10px; border: 1px solid var(--ca-border); border-radius: var(--ca-radius); }
+  .rule-group.active { border-color: var(--ca-active); }
+  .rule-group-title { padding: 10px 12px; }
+  .rule-group-name { font-size: 14px; font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+  .rule-group-title .rule-section-count { margin-left: auto; }
+  .rule-group-body { padding: 2px 12px 12px; }
   .rule-section-count { font-size: 12px; font-weight: 400; padding: 1px 8px; border-radius: 999px;
     border: 1px solid var(--ca-border); color: var(--ca-secondary-text); }
   .rule-section-empty { padding: 10px 0; font-size: 13px; color: var(--ca-secondary-text); }
@@ -1401,6 +1411,10 @@ export const PANEL_STYLES = `
   @media (max-width: 600px) {
     .rule-row > .drag-handle { display: none; }
     .rule-row { gap: 8px; padding-left: 8px; }
+    /* No frame around the rules of a scenario: full width for their names */
+    .rule-group { border-width: 1px 0; border-radius: 0; }
+    .rule-group-title { padding: 10px 0; }
+    .rule-group-body { padding: 2px 0 12px; }
   }
   .btn-icon.btn-move { font-size: 11px; padding: 5px 6px; border-radius: 6px; }
   .btn-icon.btn-move:disabled { opacity: .3; cursor: default; background: none; color: var(--ca-secondary-text); }

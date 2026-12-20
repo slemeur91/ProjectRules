@@ -44,6 +44,7 @@ export const ProjectsMixin = (Base) => class extends Base {
   // Nothing of the previous project may stay open or filtered
   _resetProjectView() {
     this._ruleFilter = { target: "", scenario: "" };
+    this._ruleOpenFiltered = {};
     this._addingRule = false;
     this._addingScenario = false;
     this._editingScenario = null;

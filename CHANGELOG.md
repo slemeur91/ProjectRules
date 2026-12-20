@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.8 (2026-12-20)
+
+- Onglet Règles, partie « Selon le scénario » : les règles sont regroupées par
+  scénario. Une règle de plusieurs scénarios apparaît dans chacun d'eux, avec un
+  ordre commun. Le bouton d'ajout d'un groupe crée la règle dans ce scénario.
+- Les deux listes et chaque scénario se plient et se déplient d'un clic sur leur
+  titre. À l'ouverture, seul le scénario actif est déplié.
+
 ## 0.1.7 (2026-12-20)
 
 - Onglet Règles : deux listes par projet. Les règles **indépendantes du

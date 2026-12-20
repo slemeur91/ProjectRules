@@ -207,9 +207,10 @@ export const StatusMixin = (Base) => class extends Base {
     this._resetProjectView();
     // Kept by the renders that follow (the tab refreshes its live state)
     this._flashRule = ruleId;
+    this._expandedList = null;
+    this._revealRule(ruleId);
     this._switchTab("rules");
-    setTimeout(() => this.shadowRoot.querySelector(`.rule-row[data-rule-id="${CSS.escape(ruleId)}"]`)
-      ?.scrollIntoView({ block: "center", behavior: "smooth" }), 300);
+    setTimeout(() => this._ruleRow(ruleId)?.scrollIntoView({ block: "center", behavior: "smooth" }), 300);
     setTimeout(() => {
       if (this._flashRule !== ruleId) return;
       this._flashRule = null;

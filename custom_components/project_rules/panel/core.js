@@ -26,6 +26,12 @@ export class PanelCore extends HTMLElement {
     this._transfer = null;
     this._toastTimer = null;
     this._dragRuleId = null;
+    this._dragList = null;
+    // Lists of rules folded or not by the user (apart with a filter), and the
+    // list the open rule was opened from
+    this._ruleOpen = {};
+    this._ruleOpenFiltered = {};
+    this._expandedList = null;
     this._dragOverId = null;
     this._error = null;
     this._latestVersion = null;

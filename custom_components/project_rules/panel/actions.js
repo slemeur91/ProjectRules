@@ -353,8 +353,9 @@ export const ActionsMixin = (Base) => class extends Base {
   /* ============================================================
    * Live state of a rule, in its row
    * ============================================================ */
-  _renderRuleLive(rule) {
-    const live = this._config.live_targets || {};
+  // idle: the rule is shown for another scenario than the active one
+  _renderRuleLive(rule, idle = false) {
+    const live = idle ? {} : this._config.live_targets || {};
     const targets = this._ruleTargets(rule);
     if (!targets.length) {
       return `<div class="command-note">${this._esc(this._t(rule.no_action ? "hold_none" : "actions_none"))}</div>`;
@@ -362,8 +363,8 @@ export const ActionsMixin = (Base) => class extends Base {
     const chips = targets.map(id => {
       const state = live[id] || {};
       const wins = state.rule_id === rule.id;
-      const title = wins ? this._t("target_wins") : (state.rule_name ? this._t("target_winner") + this._colon() + state.rule_name : this._t("target_no_winner"));
-      return `<span class="target-chip${wins ? " active" : ""}" title="${this._esc(id + " – " + title)}">${this._esc(this._haEntityName(id))}</span>`;
+      const title = idle ? "" : wins ? this._t("target_wins") : (state.rule_name ? this._t("target_winner") + this._colon() + state.rule_name : this._t("target_no_winner"));
+      return `<span class="target-chip${wins ? " active" : ""}" title="${this._esc(title ? id + " – " + title : id)}">${this._esc(this._haEntityName(id))}</span>`;
     });
     return `<div class="target-chips">${chips.join("")}</div>${targets.map(id => this._renderTargetIssue(rule, id, live[id] || {})).join("")}`;
   }
@@ -392,7 +393,7 @@ export const ActionsMixin = (Base) => class extends Base {
   _patchLive() {
     for (const el of this.shadowRoot.querySelectorAll("[data-rule-live]")) {
       const rule = (this._config.rules || {})[el.dataset.ruleLive];
-      if (rule) el.innerHTML = this._renderRuleLive(rule);
+      if (rule) el.innerHTML = this._renderRuleLive(rule, el.hasAttribute("data-idle"));
     }
     for (const el of this.shadowRoot.querySelectorAll("[data-project-active]")) {
       const project = (this._config.projects || {})[el.dataset.projectActive];

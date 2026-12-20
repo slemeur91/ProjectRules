@@ -95,9 +95,6 @@ export const RulesMixin = (Base) => class extends Base {
     const f = this._effectiveRuleFilter();
     const filtering = Object.values(f).some(Boolean);
     const matching = filtering ? all.filter(r => this._ruleMatchesFilter(r, f)) : all;
-    // The rule being edited stays visible so its draft is never hidden
-    // (it is not counted when it does not match)
-    const sorted = filtering ? all.filter(r => r.id === this._expandedRule || matching.includes(r)) : all;
 
     let html = all.length ? this._renderRuleFilterBar(f, matching.length, all.length) : "";
     // Reordering a partial list would be ambiguous: only without filter
@@ -105,117 +102,222 @@ export const RulesMixin = (Base) => class extends Base {
       ? `<div class="rule-reorder-hint">${this._t("rule_filter_reorder_hint")}</div>`
       : `<div class="rule-reorder-hint">${this._t("rule_reorder_hint")}</div>`;
 
-    const activeRules = this._config.active_rules || {};
-    // Rules switched off in the filtered scenario: shown struck through
-    const offRules = (f.scenario && this._projectScenarios()[f.scenario].rules_disabled) || [];
+    const groups = this._ruleLists(all);
+    const edited = this._editedRuleList(groups);
+    const matches = new Set(matching.map(r => r.id));
+    // Rows of a group: those matching the filter, and the one being edited
+    const ctx = { all, filtering, edited };
+    const view = groups.map(g => {
+      const hidden = f.scenario && g.scenario && g.scenario.id !== f.scenario;
+      const found = hidden ? [] : g.rules.filter(r => matches.has(r.id));
+      return { ...g, count: found.length, shown: g.rules.filter(r => found.includes(r) || (g.key === edited && r.id === this._expandedRule)) };
+    });
+    const rows = (g) => g.shown.map((r, i) => this._renderRuleBlock(r, g, i, ctx)).join("");
+    const empty = (key) => `<div class="rule-section-empty">${this._esc(this._t(key))}</div>`;
 
-    // Two lists, each with its own order: the independent rules always win
-    const count = sorted.filter(r => r.independent).length;
-    html += this._renderRuleSectionHead("independent", all.filter(r => r.independent).length);
-    if (!count) html += `<div class="rule-section-empty">${this._esc(this._t(filtering ? "rule_filter_none" : "rule_independent_none"))}</div>`;
+    // The independent rules first: they always win
+    const independent = view[0];
+    html += this._renderRuleSection("independent", independent.count, edited === "independent",
+      (independent.shown.length ? rows(independent) : empty(filtering ? "rule_filter_none" : "rule_independent_none"))
+      + this._renderRuleAdd(independent));
 
-    for (let idx = 0; idx <= sorted.length; idx++) {
-      // End of the first list, before the second one
-      if (idx === count) {
-        html += this._renderRuleAdd("independent");
-        html += this._renderRuleSectionHead("scenario", all.filter(r => !r.independent).length);
-        if (count === sorted.length) html += `<div class="rule-section-empty">${this._esc(this._t(filtering ? "rule_filter_none" : "none"))}</div>`;
-      }
-      if (idx === sorted.length) break;
-      const r = sorted[idx];
-      const first = idx === 0 || idx === count;
-      const last = idx === count - 1 || idx === sorted.length - 1;
-      const isExpanded = this._expandedRule === r.id;
-      const dragging = this._dragRuleId === r.id ? " dragging" : "";
-      const dragOver = this._dragOverId === r.id ? " drag-over" : "";
-      const matchedTargets = activeRules[r.id] || [];
-      const isActive = matchedTargets.length > 0;
-
-      const activeClass = (isActive ? " rule-active" : "") + (this._flashRule === r.id ? " st-flash" : "");
-      // The row and its editor in one frame, like a scenario card
-      html += `<div class="rule-block${activeClass}${isExpanded ? " expanded" : ""}">`;
-      html += filtering
-        ? `<div class="rule-row${activeClass}" data-rule-id="${this._esc(r.id)}">`
-        : `<div class="rule-row${activeClass}${dragging}${dragOver}" draggable="true" data-rule-id="${this._esc(r.id)}" data-action="rule-drag">`;
-      html += `<span class="drag-handle${filtering ? " drag-handle-off" : ""}"${filtering ? "" : ` title="${this._esc(this._t("drag_handle"))}"`}>&#9783;</span>`;
-      // Keyboard/touch alternative to drag & drop
-      html += this._moveBtns(`data-id="${this._esc(r.id)}"`, "rule-prio-up", "rule-prio-down", "rule_priority_up", "rule_priority_down", filtering || first, filtering || last)
-        .replace('class="move-btns"', 'class="move-btns move-btns-v"');
-      html += `<div class="rule-info" data-action="rule-expand" data-id="${this._esc(r.id)}" tabindex="0" role="button" aria-expanded="${isExpanded ? "true" : "false"}">`;
-      html += `<div class="rule-name">`;
-      html += `<span class="rule-active-dot ${isActive ? "active" : ""}" title="${isActive ? this._t("rule_active_for") + " " + matchedTargets.length + " " + this._t("rule_targets_count") : this._t("rule_inactive")}"></span>`;
-      html += !r.safety && !r.independent && offRules.includes(r.id)
-        ? `<span class="sc-rule-disabled" title="${this._esc(this._t("rule_scen_off"))}">${this._esc(r.name)}</span>`
-        : this._esc(r.name);
-      if (r.safety) {
-        const badge = this._t("rule_safety_badge") + (r.manual_rearm ? " · " + this._t("rule_rearm_badge") : "");
-        html += `<span class="rule-safety-badge" title="${this._esc(this._t("rule_safety"))}">${this._lucideIcon("shield", 12)}${this._esc(badge)}</span>`;
-      }
-      if ((r.notify || []).length) {
-        html += `<span class="rule-notify-badge" title="${this._esc(this._t("rule_notify_badge"))}" aria-label="${this._esc(this._t("rule_notify_badge"))}">${this._lucideIcon("bell", 12)}</span>`;
-      }
-      html += this._renderRuleScenarios(r);
-      html += '</div>';
-      html += '<div class="rule-meta">';
-      // Real priority, also in a filtered list
-      html += `<span class="priority-badge">#${all.indexOf(r) + 1}</span>`;
-      const rg = this._ruleGroups(r);
-      html += rg.n > 1
-        ? `<span>${this._t("rule_groups_count").replace("{n}", rg.n)}</span>`
-        : `<span>${this._t(rg.ops[0] === "or" ? "rule_op_short_or" : "rule_op_short_and")}</span>`;
-      html += '</div>';
-      // Condition chips
-      html += this._condChipsHtml(r, rg);
-      // Then what it does
-      const services = [...new Set((r.actions || []).map(a => a.service))].join(", ");
-      if (r.no_action) {
-        html += `<div class="rule-meta mt-6"><span class="rule-target rule-no-action">${this._lucideIcon("hand", 12)}${this._esc(this._t("rule_no_action"))}</span></div>`;
-      } else if (services) {
-        html += `<div class="rule-meta mt-6"><span class="rule-target">${this._esc(services)}</span></div>`;
-      }
-      // Entities, and what happens to them
-      html += `<div data-rule-live="${this._esc(r.id)}">${this._renderRuleLive(r)}</div>`;
-      html += '</div>'; // rule-info
-
-      // Enable toggle
-      html += `<label class="toggle">
-        <input type="checkbox" ${r.enabled ? "checked" : ""} data-action="rule-toggle-enabled" data-id="${this._esc(r.id)}" aria-label="${this._esc(this._t("rule_enabled_aria").replace("{name}", () => r.name || r.id))}">
-        <span class="toggle-slider"></span>
-      </label>`;
-
-      html += `<button class="btn-icon" data-action="rule-duplicate" data-id="${this._esc(r.id)}" title="${this._esc(this._t("rule_duplicate"))}" aria-label="${this._esc(this._t("rule_duplicate"))}">${this._lucideIcon("copy", 16)}</button>`;
-      html += `<button class="btn-icon" data-action="rule-delete" data-id="${this._esc(r.id)}" title="${this._t("delete")}">&#10005;</button>`;
-      html += '</div>'; // rule-row
-
-      // Expanded editor
-      html += `<div class="rule-editor${isExpanded ? " expanded" : ""}">`;
-      if (isExpanded) {
-        // The editor works on the draft; the row above shows the saved rule.
-        html += this._renderRuleEditor(this._edRule(r.id) || r);
-      }
-      html += '</div>';
-      html += '</div>'; // rule-block
-    }
-
-    return html + this._renderRuleAdd("scenario");
+    // Then one group per scenario
+    const subgroups = view.slice(1).filter(g => !filtering || g.shown.length);
+    html += this._renderRuleSection("scenario", matching.filter(r => !r.independent).length, !!edited && edited !== "independent",
+      subgroups.map(g => this._renderRuleGroup(g, g.key === edited, (g.shown.length ? rows(g) : empty("none")) + this._renderRuleAdd(g))).join("")
+      || empty(filtering ? "rule_filter_none" : "none"));
+    return html;
   }
 
-  // Title of a list of rules: "independent" of the scenario, or "scenario"
-  _renderRuleSectionHead(section, count) {
-    return `<div class="rule-section-head" data-rule-section="${section}">
-      <h3>${this._esc(this._t("rule_section_" + section))}<span class="rule-section-count">${count}</span></h3>
-      <div>${this._esc(this._t("rule_section_" + section + "_hint"))}</div>
-    </div>`;
+  /* ---------- Lists of rules: independent, then one per scenario ---------- */
+  // A rule of several scenarios is in the list of each one.
+  _ruleLists(all = this._rulesByPriority(this._projectRules())) {
+    const scenarios = Object.values(this._projectScenarios());
+    const lists = [{ key: "independent", rules: all.filter(r => r.independent) }];
+    for (const sc of scenarios) lists.push({ key: "sc:" + sc.id, scenario: sc, rules: all.filter(r => this._ruleInScenario(r, sc.id)) });
+    const none = all.filter(r => !r.independent && !scenarios.some(sc => this._ruleInScenario(r, sc.id)));
+    if (none.length) lists.push({ key: "none", rules: none });
+    return lists;
+  }
+
+  // List showing a rule: the one it was opened from, else the active scenario
+  _ruleListOf(ruleId, lists = this._ruleLists()) {
+    const keys = lists.filter(l => l.rules.some(r => r.id === ruleId)).map(l => l.key);
+    const active = "sc:" + this._project()?.active_scenario_id;
+    return [this._expandedList, active].find(k => keys.includes(k)) || keys[0] || null;
+  }
+
+  _editedRuleList(lists) {
+    return this._expandedRule ? this._ruleListOf(this._expandedRule, lists) : null;
+  }
+
+  // Folded by the user, or at first: only the active scenario is unfolded.
+  // With a filter everything found is shown, and folded apart.
+  _ruleListOpen(key) {
+    const filtering = Object.values(this._effectiveRuleFilter()).some(Boolean);
+    const own = (filtering ? this._ruleOpenFiltered : this._ruleOpen)[key];
+    if (own !== undefined) return own;
+    return filtering || !key.startsWith("sc:") || key === "sc:" + this._project()?.active_scenario_id;
+  }
+
+  _setRuleListOpen(key, open) {
+    const filtering = Object.values(this._effectiveRuleFilter()).some(Boolean);
+    (filtering ? this._ruleOpenFiltered : this._ruleOpen)[key] = open;
+  }
+
+  // Unfolds the list of a rule, to show it
+  _revealRule(ruleId) {
+    const key = this._ruleListOf(ruleId);
+    if (!key) return;
+    this._expandedList = key;
+    this._setRuleListOpen(key, true);
+    if (key !== "independent") this._setRuleListOpen("scenario", true);
+  }
+
+  // The row of a rule, in the list it was opened from
+  _ruleRow(ruleId) {
+    const rows = [...this.shadowRoot.querySelectorAll(`.rule-row[data-rule-id="${CSS.escape(ruleId)}"]`)];
+    return rows.find(r => r.dataset.list === this._expandedList) || rows[0] || null;
+  }
+
+  _onRuleListToggle(key) {
+    const edited = this._editedRuleList(this._ruleLists());
+    const inside = (k) => !!k && (k === key || (key === "scenario" && k !== "independent"));
+    // Always unfolded around the rule being edited
+    const open = this._ruleListOpen(key) || inside(edited);
+    const apply = () => {
+      if (open && inside(edited)) { this._setExpandedRule(null); this._stopCondPreview(); }
+      if (open && inside(this._addingRule)) this._addingRule = false;
+      this._setRuleListOpen(key, !open);
+      this._render();
+      this.shadowRoot.querySelector(`[data-action="rule-list-toggle"][data-list="${CSS.escape(key)}"]`)?.focus();
+    };
+    if (open && inside(edited)) this._confirmLeaveRule(apply); else apply();
+  }
+
+  // One rule: its row and, when open, its editor
+  _renderRuleBlock(r, group, i, { all, filtering, edited }) {
+    const activeId = this._project().active_scenario_id;
+    const key = group.key;
+    const first = i === 0;
+    const last = i === group.shown.length - 1;
+    const isExpanded = this._expandedRule === r.id && key === edited;
+    const dragging = this._dragRuleId === r.id && this._dragList === key ? " dragging" : "";
+    const dragOver = this._dragOverId === r.id && this._dragList === key ? " drag-over" : "";
+    // A rule of several scenarios: what it does is shown in the active one
+    const idle = !!group.scenario && group.scenario.id !== activeId && this._ruleInScenario(r, activeId);
+    const matchedTargets = (!idle && (this._config.active_rules || {})[r.id]) || [];
+    const isActive = matchedTargets.length > 0;
+
+    const activeClass = (isActive ? " rule-active" : "") + (this._flashRule === r.id && key === this._expandedList ? " st-flash" : "");
+    // The row and its editor in one frame, like a scenario card
+    let html = `<div class="rule-block${activeClass}${isExpanded ? " expanded" : ""}">`;
+    html += filtering
+      ? `<div class="rule-row${activeClass}" data-rule-id="${this._esc(r.id)}" data-list="${this._esc(key)}">`
+      : `<div class="rule-row${activeClass}${dragging}${dragOver}" draggable="true" data-rule-id="${this._esc(r.id)}" data-list="${this._esc(key)}" data-action="rule-drag">`;
+    html += `<span class="drag-handle${filtering ? " drag-handle-off" : ""}"${filtering ? "" : ` title="${this._esc(this._t("drag_handle"))}"`}>&#9783;</span>`;
+    // Keyboard/touch alternative to drag & drop
+    html += this._moveBtns(`data-id="${this._esc(r.id)}" data-list="${this._esc(key)}"`, "rule-prio-up", "rule-prio-down", "rule_priority_up", "rule_priority_down", filtering || first, filtering || last)
+      .replace('class="move-btns"', 'class="move-btns move-btns-v"');
+    html += `<div class="rule-info" data-action="rule-expand" data-id="${this._esc(r.id)}" data-list="${this._esc(key)}" tabindex="0" role="button" aria-expanded="${isExpanded ? "true" : "false"}">`;
+    html += `<div class="rule-name">`;
+    html += `<span class="rule-active-dot ${isActive ? "active" : ""}" title="${isActive ? this._t("rule_active_for") + " " + matchedTargets.length + " " + this._t("rule_targets_count") : this._t("rule_inactive")}"></span>`;
+    html += group.scenario && !r.safety && (group.scenario.rules_disabled || []).includes(r.id)
+      ? `<span class="sc-rule-disabled" title="${this._esc(this._t("rule_scen_off"))}">${this._esc(r.name)}</span>`
+      : this._esc(r.name);
+    if (r.safety) {
+      const badge = this._t("rule_safety_badge") + (r.manual_rearm ? " · " + this._t("rule_rearm_badge") : "");
+      html += `<span class="rule-safety-badge" title="${this._esc(this._t("rule_safety"))}">${this._lucideIcon("shield", 12)}${this._esc(badge)}</span>`;
+    }
+    if ((r.notify || []).length) {
+      html += `<span class="rule-notify-badge" title="${this._esc(this._t("rule_notify_badge"))}" aria-label="${this._esc(this._t("rule_notify_badge"))}">${this._lucideIcon("bell", 12)}</span>`;
+    }
+    html += this._renderRuleScenarios(r);
+    html += '</div>';
+    html += '<div class="rule-meta">';
+    // Real priority, also in a filtered list
+    html += `<span class="priority-badge">#${all.indexOf(r) + 1}</span>`;
+    const rg = this._ruleGroups(r);
+    html += rg.n > 1
+      ? `<span>${this._t("rule_groups_count").replace("{n}", rg.n)}</span>`
+      : `<span>${this._t(rg.ops[0] === "or" ? "rule_op_short_or" : "rule_op_short_and")}</span>`;
+    html += '</div>';
+    // Condition chips
+    html += this._condChipsHtml(r, rg);
+    // Then what it does
+    const services = [...new Set((r.actions || []).map(a => a.service))].join(", ");
+    if (r.no_action) {
+      html += `<div class="rule-meta mt-6"><span class="rule-target rule-no-action">${this._lucideIcon("hand", 12)}${this._esc(this._t("rule_no_action"))}</span></div>`;
+    } else if (services) {
+      html += `<div class="rule-meta mt-6"><span class="rule-target">${this._esc(services)}</span></div>`;
+    }
+    // Entities, and what happens to them
+    html += `<div data-rule-live="${this._esc(r.id)}"${idle ? " data-idle" : ""}>${this._renderRuleLive(r, idle)}</div>`;
+    html += '</div>'; // rule-info
+
+    // Enable toggle
+    html += `<label class="toggle">
+      <input type="checkbox" ${r.enabled ? "checked" : ""} data-action="rule-toggle-enabled" data-id="${this._esc(r.id)}" aria-label="${this._esc(this._t("rule_enabled_aria").replace("{name}", () => r.name || r.id))}">
+      <span class="toggle-slider"></span>
+    </label>`;
+
+    html += `<button class="btn-icon" data-action="rule-duplicate" data-id="${this._esc(r.id)}" title="${this._esc(this._t("rule_duplicate"))}" aria-label="${this._esc(this._t("rule_duplicate"))}">${this._lucideIcon("copy", 16)}</button>`;
+    html += `<button class="btn-icon" data-action="rule-delete" data-id="${this._esc(r.id)}" title="${this._t("delete")}">&#10005;</button>`;
+    html += '</div>'; // rule-row
+
+    // Expanded editor
+    html += `<div class="rule-editor${isExpanded ? " expanded" : ""}">`;
+    if (isExpanded) {
+      // The editor works on the draft; the row above shows the saved rule.
+      html += this._renderRuleEditor(this._edRule(r.id) || r);
+    }
+    html += '</div>';
+    html += '</div>'; // rule-block
+    return html;
+  }
+
+  // A main section, "independent" of the scenario or "scenario", foldable
+  _renderRuleSection(key, count, editing, body) {
+    const open = editing || this._ruleListOpen(key);
+    return `<section class="rule-section${open ? " open" : ""}" data-rule-section="${key}">
+      <button class="rule-section-head" data-action="rule-list-toggle" data-list="${key}" aria-expanded="${open}">
+        <span class="project-chevron" aria-hidden="true">▾</span>
+        <span class="rule-section-title">${this._esc(this._t("rule_section_" + key))}</span>
+        <span class="rule-section-count">${count}</span>
+      </button>
+      ${open ? `<div class="rule-section-hint">${this._esc(this._t("rule_section_" + key + "_hint"))}</div>${body}` : ""}
+    </section>`;
+  }
+
+  // The rules of one scenario, foldable
+  _renderRuleGroup(group, editing, body) {
+    const open = editing || this._ruleListOpen(group.key);
+    const sc = group.scenario;
+    const active = !!sc && sc.id === this._project().active_scenario_id;
+    return `<section class="rule-group${open ? " open" : ""}${active ? " active" : ""}">
+      <button class="rule-group-title" data-action="rule-list-toggle" data-list="${this._esc(group.key)}" aria-expanded="${open}">
+        <span class="project-chevron" aria-hidden="true">▾</span>
+        ${sc?.icon ? `<ha-icon icon="${this._esc(sc.icon)}"></ha-icon>` : ""}
+        <span class="rule-group-name">${this._esc(sc ? sc.name : this._t("rule_list_none"))}</span>
+        ${active ? `<span class="chip">${this._esc(this._t("active"))}</span>` : ""}
+        <span class="rule-section-count">${group.count}</span>
+      </button>
+      ${open ? `<div class="rule-group-body">${body}</div>` : ""}
+    </section>`;
   }
 
   // Add button of a list, or its form
-  _renderRuleAdd(section) {
-    if (this._addingRule === section) return this._renderRuleAddForm();
-    return `<button class="btn btn-primary mt-16" data-action="rule-add-start" data-section="${section}">+ ${this._esc(this._t("rule_add_" + section))}</button>`;
+  _renderRuleAdd(group) {
+    if (group.key === "none") return "";
+    if (this._addingRule === group.key) return this._renderRuleAddForm();
+    const label = group.scenario
+      ? this._t("rule_add_scenario").replace("{name}", () => group.scenario.name) : this._t("rule_add_independent");
+    return `<button class="btn ${group.scenario ? "btn-secondary btn-sm" : "btn-primary"}" data-action="rule-add-start" data-list="${this._esc(group.key)}">+ ${this._esc(label)}</button>`;
   }
 
   // Scenarios a rule applies to, shown after its name. A scenario where the
   // rule is switched off (Scenarios tab) is struck through.
+  // Nothing for a rule of one scenario: its group says it.
   _renderRuleScenarios(rule) {
     if (rule.independent) return "";
     if (rule.safety) return `<span class="rule-scen">${this._esc(this._t("rule_filter_all_scenarios"))}</span>`;
@@ -225,6 +327,7 @@ export const RulesMixin = (Base) => class extends Base {
     if (!member.length) {
       return `<span class="rule-scen rule-scen-none">${this._esc(this._t("rule_scen_none"))}</span>`;
     }
+    if (member.length === 1) return "";
     const off = (id) => (scenarios[id].rules_disabled || []).includes(rule.id);
     if (member.length === ids.length && !member.some(off)) {
       return `<span class="rule-scen">${this._esc(this._t("rule_filter_all_scenarios"))}</span>`;
@@ -358,6 +461,7 @@ export const RulesMixin = (Base) => class extends Base {
     const row = e.target.closest('[data-action="rule-drag"]');
     if (!row) return;
     this._dragRuleId = row.dataset.ruleId;
+    this._dragList = row.dataset.list;
     row.classList.add("dragging");
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", row.dataset.ruleId);
@@ -374,15 +478,10 @@ export const RulesMixin = (Base) => class extends Base {
     });
   }
 
-  // A rule is only moved within its own list
-  _sameRuleSection(a, b) {
-    const rules = this._projectRules();
-    return !!rules[a] && !!rules[b] && !!rules[a].independent === !!rules[b].independent;
-  }
-
   _handleDragOver(e) {
     const row = e.target.closest('[data-action="rule-drag"]');
-    if (!row || !this._sameRuleSection(this._dragRuleId, row.dataset.ruleId)) return;
+    // A rule is only moved within its own list
+    if (!row || !this._dragRuleId || row.dataset.list !== this._dragList) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     if (row.dataset.ruleId !== this._dragRuleId) {
@@ -404,7 +503,7 @@ export const RulesMixin = (Base) => class extends Base {
     row.classList.remove("drag-over");
     const draggedId = e.dataTransfer.getData("text/plain");
     const targetId = row.dataset.ruleId;
-    if (draggedId !== targetId && this._sameRuleSection(draggedId, targetId)) {
+    if (draggedId !== targetId && draggedId === this._dragRuleId && row.dataset.list === this._dragList) {
       const rules = this._projectRules();
       const sorted = this._rulesByPriority(rules);
       const ids = sorted.map(r => r.id);
@@ -428,21 +527,22 @@ export const RulesMixin = (Base) => class extends Base {
     } catch (err) { console.error(err); this._showError(err); return false; }
   }
 
-  // Up/down buttons: move a rule one step in priority.
-  async _onRuleMove(ruleId, delta) {
+  // Up/down buttons: move a rule just before or after its neighbour in the list.
+  async _onRuleMove(ruleId, delta, list) {
     if (this._ruleMoving) return;
-    const ids = this._rulesByPriority(this._projectRules()).map(r => r.id);
-    const from = ids.indexOf(ruleId);
-    const to = from + delta;
-    if (from === -1 || to < 0 || to >= ids.length || !this._sameRuleSection(ruleId, ids[to])) return;
-    ids.splice(from, 1);
-    ids.splice(to, 0, ruleId);
+    const rows = (this._ruleLists().find(l => l.key === list)?.rules || []).map(r => r.id);
+    const from = rows.indexOf(ruleId);
+    const next = rows[from + delta];
+    if (from === -1 || next === undefined) return;
+    // The order is common to the whole project
+    const ids = this._rulesByPriority(this._projectRules()).map(r => r.id).filter(id => id !== ruleId);
+    ids.splice(ids.indexOf(next) + (delta > 0 ? 1 : 0), 0, ruleId);
     this._ruleMoving = true;
     let ok = false;
     try { ok = await this._reorderRules(ids); } finally { this._ruleMoving = false; }
     if (!ok) return;
     // Keep keyboard focus on the moved rule (fall back to the other arrow at the ends)
-    const row = this.shadowRoot.querySelector(`.rule-row[data-rule-id="${CSS.escape(ruleId)}"]`);
+    const row = [...this.shadowRoot.querySelectorAll(`.rule-row[data-rule-id="${CSS.escape(ruleId)}"]`)].find(r => r.dataset.list === list);
     if (!row) return;
     const want = row.querySelector(`[data-action="${delta < 0 ? "rule-prio-up" : "rule-prio-down"}"]`);
     const other = row.querySelector(`[data-action="${delta < 0 ? "rule-prio-down" : "rule-prio-up"}"]`);
@@ -473,7 +573,7 @@ export const RulesMixin = (Base) => class extends Base {
   // First invalid field of the open rule editor (marked red), or null.
   // An empty/invalid number would otherwise silently keep its old value.
   _ruleEditorInvalid(ruleId) {
-    const row = this.shadowRoot.querySelector(`.rule-row[data-rule-id="${CSS.escape(ruleId)}"]`);
+    const row = this.shadowRoot.querySelector(`.rule-block.expanded .rule-row[data-rule-id="${CSS.escape(ruleId)}"]`);
     const editor = row && row.nextElementSibling && row.nextElementSibling.classList.contains("rule-editor") ? row.nextElementSibling : null;
     if (!editor) return null;
     let first = null;
@@ -609,6 +709,7 @@ export const RulesMixin = (Base) => class extends Base {
     if (!name.trim()) return;
     try {
       const data = { project_id: this._projectId, name: name.trim(), independent: this._addingRule === "independent" };
+      if (!data.independent) data.scenario_ids = [this._addingRule.slice(3)];
       if (form.querySelector('[data-rule-new-field="no_action"]')?.checked) data.no_action = true;
       const result = await this._ws("project_rules/rule/add", data);
       this._addingRule = false;
@@ -644,9 +745,10 @@ export const RulesMixin = (Base) => class extends Base {
       this._updateConfigFromResult(result);
       if (result.new_rule_id) {
         this._setExpandedRule(result.new_rule_id);
+        this._revealRule(result.new_rule_id);
         this._render();
         this._startCondPreview();
-        setTimeout(() => this.shadowRoot.querySelector(`.rule-row[data-rule-id="${CSS.escape(result.new_rule_id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
+        setTimeout(() => this._ruleRow(result.new_rule_id)?.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
       }
     } catch (e) { console.error(e); this._showError(e); }
   }
