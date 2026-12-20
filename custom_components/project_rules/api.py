@@ -532,6 +532,7 @@ async def ws_rule_add(
         group_operators=list(msg.get("group_operators") or [msg.get("condition_operator", "and")]),
         conditions=conditions,
         scenario_ids=scenario_ids,
+        independent=msg.get("independent", False),
         safety=bool(msg.get("safety", False)) and not msg.get("no_action", False),
         no_action=bool(msg.get("no_action", False)),
         manual_rearm=bool(msg.get("manual_rearm", False))
@@ -546,7 +547,7 @@ async def ws_rule_add(
     if "priority" in msg:
         await storage.async_add_rule(rule)
     else:
-        # A new rule goes to the bottom of the list with its own priority
+        # A new rule goes to the bottom of its part of the list with its own priority
         # (a shared default priority made its place depend on the id).
         order = storage.rule_order(project_id)
         await storage.async_add_rule(rule, save=False)
@@ -621,6 +622,7 @@ async def ws_rule_update(
         condition_operator=msg.get("condition_operator", existing.condition_operator),
         conditions=conditions,
         scenario_ids=scenario_ids,
+        independent=msg.get("independent", existing.independent),
         group_operators=group_operators,
         # A "do nothing" rule is never a safety rule
         safety=(safety := bool(msg.get("safety", existing.safety))
@@ -639,7 +641,14 @@ async def ws_rule_update(
         await storage.async_rename_rule(rule_id, new_id, save=False)
         coordinator.rename_rule_references(rule_id, new_id)
         _LOGGER.info("Rule '%s' renamed: id %s -> %s", name, rule_id, new_id)
-    await storage.async_add_rule(updated)
+    if updated.independent == existing.independent:
+        await storage.async_add_rule(updated)
+    else:
+        # It moves to the other part of the list: below the independent rules,
+        # or above those that depend on the scenario
+        await storage.async_add_rule(updated, save=False)
+        storage.renumber_priorities(storage.rule_order(updated.project_id))
+        await storage.async_save()
     await _async_prepare_ha_conditions(coordinator)
     coordinator.refresh_state_tracking()
     await coordinator.async_request_refresh()
@@ -1205,6 +1214,7 @@ def async_setup_api(
                 ),
                 vol.Optional("conditions"): list,
                 vol.Optional("scenario_ids"): [str],
+                vol.Optional("independent"): bool,
                 vol.Optional("safety"): bool,
                 vol.Optional("no_action"): bool,
                 vol.Optional("manual_rearm"): bool,
@@ -1228,6 +1238,7 @@ def async_setup_api(
                 ),
                 vol.Optional("conditions"): list,
                 vol.Optional("scenario_ids"): [str],
+                vol.Optional("independent"): bool,
                 vol.Optional("safety"): bool,
                 vol.Optional("no_action"): bool,
                 vol.Optional("manual_rearm"): bool,

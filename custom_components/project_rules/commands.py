@@ -42,8 +42,8 @@ TARGET_KEYS = frozenset({
 _SERVICE = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
 _TEMPLATE_MARKS = ("{{", "{%", "{#")
 # Syntax check only: the filters and functions of Home Assistant are known
-# when the template is rendered
-_SYNTAX = jinja2.Environment()
+# when the template is rendered. Same extra tags (do, break, continue).
+_SYNTAX = jinja2.Environment(extensions=["jinja2.ext.loopcontrols", "jinja2.ext.do"])
 
 
 class ValueNotReady(ValueError):

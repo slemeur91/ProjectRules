@@ -5,6 +5,7 @@ import pytest
 import pytest_asyncio
 
 from custom_components.project_rules import api
+from custom_components.project_rules.commands import parse_action
 from custom_components.project_rules.const import HANDLED_RULES_KEY, STARTUP_GRACE_PERIOD
 from tests.test_executor import BUREAU, Home, _action, _when
 
@@ -103,3 +104,12 @@ class TestTemplates:
         await home.api(api.ws_rule_add, project_id="maison", name="X",
                        actions=[_action("climate.set_temperature", BUREAU, data={"temperature": "{{ 1 "})],
                        error="invalid_actions")
+
+
+@pytest.mark.parametrize("value", [
+    "{% for x in [1, 2] %}{% if x == 2 %}{% break %}{% endif %}{{ x }}{% endfor %}",
+    "{% set l = [] %}{% do l.append(1) %}{{ l[0] }}",
+])
+def test_extra_tags_of_home_assistant_are_accepted(value: str) -> None:
+    action = {"service": "light.turn_on", "entity_ids": ["light.a"], "data": {"brightness": value}}
+    assert parse_action(action).data == {"brightness": value}

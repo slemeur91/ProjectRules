@@ -131,6 +131,12 @@ class TestYaml:
         assert config is None
         assert err["code"] == "yaml" and err["line"] == 2
 
+    def test_impossible_date_and_too_many_levels(self) -> None:
+        for text in ("condition: state\nstate: 2026-13-45", "[" * 3000):
+            config, err = hac.parse_yaml(text)
+            assert config is None
+            assert err is not None and err["code"] == "yaml"
+
     def test_scalar_is_rejected(self) -> None:
         config, err = hac.parse_yaml("just text")
         assert config is None and err["code"] == "not_mapping"

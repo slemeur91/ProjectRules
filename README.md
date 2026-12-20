@@ -69,7 +69,7 @@ projets sont indépendants les uns des autres.
 ```text
 Projet
 ├── Scénarios  (un seul actif, toujours)
-└── Règles
+└── Règles     (indépendantes du scénario, ou selon le scénario)
     └── Actions  (entités, service, données)
 ```
 
@@ -80,6 +80,10 @@ Projet
   l'utilise.
 - **Scénarios** : leur nom est unique dans le projet. Le scénario actif ne peut
   pas être supprimé : il faut d'abord en activer un autre.
+- **Règles** : une règle **indépendante du scénario** s'applique quel que soit
+  le scénario actif, par exemple le hors-gel ou la commande de la chaudière.
+  Les autres s'appliquent seulement dans les scénarios choisis dans leur
+  éditeur.
 - **Projet coupé** : seules ses règles de sécurité restent évaluées.
 - **Renommer** un projet ne change ni son identifiant ni ses `entity_id`.
 - **Supprimer** un projet supprime ses règles, ses scénarios et ses entités
@@ -106,7 +110,9 @@ Chaque carte de l'onglet Projets affiche, au-dessus de ses règles, une
 ligne de 0 h à 24 h pour chaque règle qui a une condition « Heure comprise
 entre », dans l'ordre des priorités. Une plage plus pâle dépend aussi d'autres
 conditions, une plage hachurée est celle d'une règle désactivée dans ce
-scénario. Le trait rouge marque l'heure actuelle sur le scénario actif.
+scénario. Le trait rouge marque l'heure actuelle sur le scénario actif. Les
+règles indépendantes du scénario n'y sont pas répétées : leur nombre est indiqué
+au-dessus des cartes.
 
 ### Frise d'une règle
 
@@ -133,7 +139,8 @@ modification :
 
 - **Règles** classées par priorité dans chaque projet : pour chaque cible, la
   règle remplie la plus prioritaire l'emporte. Elle peut l'emporter pour
-  certaines de ses entités seulement. Une règle sans action ne s'applique à
+  certaines de ses entités seulement. Les règles indépendantes du scénario
+  passent toujours avant celles qui en dépendent. Une règle sans action ne s'applique à
   rien.
 - **Conditions** en groupes ET/OU, inversables (NON), avec durée de stabilité
   et hystérésis : soleil (élévation), température, heures, aube, lever,
@@ -476,6 +483,12 @@ automatiquement, sans rien envoyer. Une automatisation qui appelle
 `project_rules.set_scenario` avec un ancien identifiant de scénario continue de
 marcher, même si un autre projet a depuis un scénario du même nom.
 
+Les versions 0.1.6 et antérieures n'avaient pas de règles indépendantes du
+scénario. Dans un projet qui a plusieurs scénarios, les règles en tête de liste
+qui s'appliquent dans tous le deviennent. Une règle placée sous une règle de
+certains scénarios seulement reste avec elles, pour que la règle qui l'emporte
+ne change pas.
+
 Dans les premières versions, chaque projet déclarait ses cibles. La
 configuration enregistrée et les anciens exports sont convertis
 automatiquement :
@@ -520,6 +533,7 @@ projets ».
 | `storage.py` | Stockage, import et export |
 | `transfer.py` | Canaux d'un export ou import partiel |
 | `ids.py` | Identifiants des règles et scénarios, conversion des anciens |
+| `independent.py` | Règles indépendantes du scénario des anciennes configurations |
 | `entities.py` | Appareils et entités des projets |
 | `select.py`, `switch.py` | Liste du scénario et interrupteur de chaque projet |
 | `sensor.py`, `button.py`, `binary_sensor.py` | Capteur « Cibles hors de la règle », boutons « Reprendre » et « Réarmer tout », capteur « Sécurité à réarmer » |

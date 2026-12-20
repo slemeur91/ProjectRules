@@ -34,6 +34,8 @@ export const HaConditionsMixin = (Base) => class extends Base {
         if (typeof f === "object" && !Array.isArray(f)) {
           const keys = Object.keys(f);
           if (keys.some(k => !["hours", "minutes", "seconds"].includes(k))) return null;
+          // A template: only written in YAML
+          if (keys.some(k => !Number.isFinite(Number(f[k])))) return null;
           model.forMinutes = (Number(f.hours) || 0) * 60 + (Number(f.minutes) || 0) + (Number(f.seconds) || 0) / 60;
         } else if (typeof f === "string" && /^\d{1,2}:\d{2}(:\d{2})?$/.test(f)) {
           const p = f.split(":").map(Number);
@@ -56,7 +58,9 @@ export const HaConditionsMixin = (Base) => class extends Base {
       model.operator = model.above != null && model.below != null ? "between" : (model.below != null ? "below" : "above");
       // The chosen operator is kept in the params while a value is missing
       // (e.g. "between" with only the minimum filled in yet).
-      if (["above", "below", "between"].includes(opHint)) model.operator = opHint;
+      // It never hides a limit written in YAML since.
+      if (opHint === "between" || (opHint === "above" && model.below == null)
+        || (opHint === "below" && model.above == null)) model.operator = opHint;
       return model;
     }
     return null;

@@ -715,7 +715,7 @@ export const SettingsMixin = (Base) => class extends Base {
     const list = (this._config.settings || {}).notification_channels || [];
     const c = list.find(x => x.id === id);
     if (!c) return;
-    this._showConfirm(this._t("notify_channel_delete_confirm").replace("{name}", c.name),
+    this._showConfirm(this._t("notify_channel_delete_confirm").replace("{name}", () => c.name),
       () => this._saveChannels(list.filter(x => x.id !== id)), this._t("delete"));
   }
 };

@@ -38,6 +38,7 @@ from .const import (
     pause_mode,
 )
 from .ids import convert_ids, keep_former_scenarios
+from .independent import mark_independent_rules
 from .models import (
     Condition,
     Project,
@@ -419,6 +420,8 @@ class RulesStorage:
                 # First: everything below may read the ids
                 convert_ids(self._data),
                 self._complete_rule_scenarios(),
+                # Before the rules are normalised: they all have the key then
+                mark_independent_rules(self._data),
                 _normalize_stored_data(self._data),
             ]
             if any(changed):
@@ -701,9 +704,10 @@ class RulesStorage:
         """Disable a rule whose last scenario was removed.
 
         A rule left without any scenario is switched off (and logged) rather
-        than kept dangling. A safety rule does not depend on scenarios.
+        than kept dangling. A safety or independent rule does not depend on
+        scenarios.
         """
-        if rule_data.get("safety"):
+        if rule_data.get("safety") or rule_data.get("independent"):
             return
         ids = rule_data.get("scenario_ids")
         if not isinstance(ids, list) or ids:
@@ -777,6 +781,8 @@ class RulesStorage:
             self._data["rules"] = {}
         self._data["rules"][rule.id] = rule.to_dict()
         self._cache_rules = None
+        if rule.independent:
+            self._enable_in_scenarios(rule.id)
         if save:
             await self.async_save()
 
@@ -785,13 +791,16 @@ class RulesStorage:
         if rule_id in self._data.get("rules", {}):
             del self._data["rules"][rule_id]
             self._cache_rules = None
-            # Clean up scenario rules_disabled references
-            for scenario_data in self._data.get("scenarios", {}).values():
-                disabled = scenario_data.get("rules_disabled", [])
-                if rule_id in disabled:
-                    disabled.remove(rule_id)
-            self._cache_scenarios = None
+            self._enable_in_scenarios(rule_id)
             await self.async_save()
+
+    def _enable_in_scenarios(self, rule_id: str) -> None:
+        """Forget the scenarios where a rule was switched off."""
+        for scenario_data in self._data.get("scenarios", {}).values():
+            disabled = scenario_data.get("rules_disabled", [])
+            if rule_id in disabled:
+                disabled.remove(rule_id)
+                self._cache_scenarios = None
 
     async def async_rename_rule(self, old_id: str, new_id: str, *, save: bool = True) -> bool:
         """Move a rule to a new id, keeping its position and references.
@@ -826,18 +835,22 @@ class RulesStorage:
             if data.get("project_id") == project_id
         }
 
-        def key(rid: str) -> tuple[float, str]:
+        def key(rid: str) -> tuple[bool, float, str]:
             try:
                 prio = float(rules[rid].get("priority") or 0)
             except (TypeError, ValueError):
                 prio = 0.0
-            return (-prio, rid)
+            return (not rules[rid].get("independent"), -prio, rid)
 
         return sorted(rules, key=key)
 
     def renumber_priorities(self, ordered_ids: list[str]) -> None:
-        """Give priorities from the list order (one project): first = highest."""
+        """Give priorities from the list order (one project): first = highest.
+
+        The rules independent of the scenario always come first.
+        """
         rules = self._data.get("rules", {})
+        ordered_ids = sorted(ordered_ids, key=lambda rid: not rules[rid].get("independent"))
         total = len(ordered_ids)
         for idx, rid in enumerate(ordered_ids):
             rules[rid]["priority"] = (total - idx) * 10
@@ -1144,6 +1157,8 @@ class RulesStorage:
                 except ValueError as err:
                     raise ValueError(f"Rule '{raw.get('name', key)}': {err}") from err
 
+        # File of a version without rules independent of the scenario
+        mark_independent_rules(data)
         _normalize_entries(data)
         # File of a version whose ids did not hold the project
         convert_ids(data)

@@ -217,7 +217,7 @@ export const EventsMixin = (Base) => class extends Base {
         actionEl.setAttribute("aria-expanded", open ? "true" : "false");
         break;
       }
-      case "rule-add-start": this._addingRule = true; this._render(); break;
+      case "rule-add-start": this._addingRule = actionEl.dataset.section; this._render(); break;
       case "rule-filter-clear":
         this._ruleFilter = { target: "", scenario: "" };
         this._render();
@@ -402,6 +402,13 @@ export const EventsMixin = (Base) => class extends Base {
       const box = this.shadowRoot.querySelector(`[data-rule-rearm="${CSS.escape(el.dataset.id)}"]`);
       if (box) box.hidden = !el.checked;
       this._applyRuleSafety(el.dataset.id, el.checked);
+      return;
+    }
+    // Independent of the scenario: no scenario to choose
+    if (el.matches('[data-action="rule-scope"]')) {
+      const rule = this._edRule(el.dataset.id);
+      if (rule) rule.independent = el.value === "independent";
+      this._applyRuleScenarioChoice(el.dataset.id);
       return;
     }
     // "Do nothing": hide the safety switch

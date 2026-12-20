@@ -650,7 +650,7 @@ export const ConditionsMixin = (Base) => class extends Base {
     } else {
       const paramDefs = CONDITION_PARAMS[condType] || [];
       const params = {};
-      for (const p of paramDefs) params[p.key] = p.default;
+      for (const p of paramDefs) params[p.key] = this._clone(p.default);
       newCond = { type: condType, params: params };
     }
     newCond.group = group;
@@ -694,6 +694,11 @@ export const ConditionsMixin = (Base) => class extends Base {
     }
   }
 
+  // Values shown for a list that is not set
+  _condDefault(type, key) {
+    return (CONDITION_PARAMS[type] || []).find(p => p.key === key)?.default || [];
+  }
+
   _onDayToggle(el) {
     const ruleId = el.dataset.rule;
     const idx = parseInt(el.dataset.idx, 10);
@@ -703,11 +708,12 @@ export const ConditionsMixin = (Base) => class extends Base {
     if (rule && rule.conditions && rule.conditions[idx]) {
       if (!rule.conditions[idx].params) rule.conditions[idx].params = {};
       let days = rule.conditions[idx].params[key];
-      if (!Array.isArray(days)) days = [];
+      // Not set yet: the days shown are the default ones
+      if (!Array.isArray(days)) days = this._condDefault(rule.conditions[idx].type, key);
       if (days.includes(day)) {
         days = days.filter(d => d !== day);
       } else {
-        days.push(day);
+        days = [...days, day];
       }
       rule.conditions[idx].params[key] = days;
       el.classList.toggle("selected");
@@ -723,11 +729,11 @@ export const ConditionsMixin = (Base) => class extends Base {
     if (rule && rule.conditions && rule.conditions[idx]) {
       if (!rule.conditions[idx].params) rule.conditions[idx].params = {};
       let arr = rule.conditions[idx].params[key];
-      if (!Array.isArray(arr)) arr = arr ? [arr] : [];
+      if (!Array.isArray(arr)) arr = arr ? [arr] : this._condDefault(rule.conditions[idx].type, key);
       if (arr.includes(val)) {
         arr = arr.filter(v => v !== val);
       } else {
-        arr.push(val);
+        arr = [...arr, val];
       }
       rule.conditions[idx].params[key] = arr;
       el.classList.toggle("selected");

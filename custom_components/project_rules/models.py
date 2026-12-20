@@ -324,8 +324,12 @@ class Rule:
     conditions: list[Condition] = field(default_factory=list)
     # Scenarios of the project this rule belongs to (None = all of them).
     # Within a member scenario the rule can still be switched off via
-    # Scenario.rules_disabled. Both are ignored by a safety rule.
+    # Scenario.rules_disabled. Both are ignored by a safety rule and by an
+    # independent one.
     scenario_ids: list[str] | None = None
+    # Independent of the scenario: applies whatever the active one, and comes
+    # before the rules that depend on it
+    independent: bool = False
     # Operator INSIDE each condition group ("and"/"or"), one per group.
     # None = a single group using condition_operator (pre-groups behaviour).
     group_operators: list[str] | None = None
@@ -344,6 +348,11 @@ class Rule:
     hold_ids: list[str] = field(default_factory=list)
     # Notifications when the rule starts and/or stops acting (see parse_rule_notify)
     notify: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def order(self) -> tuple[bool, int, str]:
+        """Sort key: the first rule wins (independent ones, priority, then id)."""
+        return (not self.independent, -self.priority, self.id)
 
     @property
     def target_ids(self) -> list[str]:
@@ -382,6 +391,7 @@ class Rule:
             "condition_operator": self.condition_operator,
             "conditions": [c.to_dict() for c in self.conditions],
             "scenario_ids": self.scenario_ids,
+            "independent": self.independent,
             "group_operators": self.effective_group_operators(),
             "safety": self.safety,
             "no_action": self.no_action,
@@ -450,6 +460,7 @@ class Rule:
             condition_operator=operator,
             conditions=conditions,
             scenario_ids=scenario_ids,
+            independent=_to_bool(data.get("independent"), False),
             group_operators=group_operators,
             safety=safety,
             no_action=no_action,

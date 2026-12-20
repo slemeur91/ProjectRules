@@ -74,6 +74,9 @@ def parse_yaml(text: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None]
             "line": mark.line + 1 if mark else None,
             "column": mark.column + 1 if mark else None,
         }
+    except (ValueError, RecursionError) as err:
+        # Impossible date ("2026-13-45"), or far too many levels
+        return None, {"code": "yaml", "detail": str(err), "line": None, "column": None}
     if isinstance(data, list):
         data = {"condition": "and", "conditions": data}
     if not isinstance(data, dict):

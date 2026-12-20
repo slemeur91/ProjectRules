@@ -14,6 +14,9 @@ export const ScenariosMixin = (Base) => class extends Base {
 
     // The choice of the scenario first, folded
     let html = this._renderScenarioSelection();
+    // Not repeated in each scenario
+    const independent = Object.values(rules).filter(r => r.independent).length;
+    if (independent) html += `<div class="sc-independent">${this._esc(this._t("scenario_independent_note").replace("{n}", independent))}</div>`;
     html += '<div class="card-grid">';
 
     for (const sc of entries) {
@@ -338,18 +341,19 @@ export const ScenariosMixin = (Base) => class extends Base {
     }
   }
 
-  // Rules in the order of the Rules tab: highest priority first, ties broken
-  // by rule id -- the same order the engine uses to pick the winning rule.
+  // Rules in the order of the Rules tab: those independent of the scenario,
+  // then highest priority first, ties broken by rule id -- the same order the engine uses to pick the winning rule.
   _rulesByPriority(rules) {
     return Object.values(rules || {}).sort((a, b) =>
       // Same tie-break as the engine (plain code point order of the ids)
-      ((b.priority ?? 0) - (a.priority ?? 0)) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+      (!!b.independent - !!a.independent) || ((b.priority ?? 0) - (a.priority ?? 0)) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
   }
 
   // Rules that belong to a scenario (scenario_ids null = every scenario;
-  // a safety rule is active in all of them).
+  // a safety rule is active in all of them). An independent rule is not shown
+  // in any.
   _ruleInScenario(rule, scenarioId) {
-    return !!rule.safety || !Array.isArray(rule.scenario_ids) || rule.scenario_ids.includes(scenarioId);
+    return !rule.independent && (!!rule.safety || !Array.isArray(rule.scenario_ids) || rule.scenario_ids.includes(scenarioId));
   }
 
   /* ---------- Planning of the time ranges ---------- */

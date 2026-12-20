@@ -157,8 +157,9 @@ class RuleEngine:
         safety_only=True considers safety rules only (automation disabled).
 
         Only the rules of the project owning the target are considered, in
-        the active scenario of that project. Among matching rules the highest
-        priority wins, ties broken by rule id. The safety flag never changes that order: it only lets a rule act
+        the active scenario of that project. Among matching rules those
+        independent of the scenario come first, then the highest priority
+        wins, ties broken by rule id. The safety flag never changes that order: it only lets a rule act
         while the automation is disabled.
 
         Returns None if no rule matches. A winning "do nothing" rule is
@@ -168,7 +169,7 @@ class RuleEngine:
         if project_id is None:
             return None
         active_scenario = self.storage.active_scenario_of(project_id)
-        matching_rules: list[tuple[int, str, Rule]] = []
+        matching_rules: list[Rule] = []
 
         for rule in self.storage.rules.values():
             if not rule.enabled:
@@ -184,7 +185,7 @@ class RuleEngine:
                 continue
 
             if self._evaluate_conditions(rule, target_id):
-                matching_rules.append((rule.priority, rule.id, rule))
+                matching_rules.append(rule)
 
         if not matching_rules:
             _LOGGER.debug(
@@ -192,9 +193,7 @@ class RuleEngine:
             )
             return None
 
-        # Sort by priority desc, then by rule ID asc for deterministic order
-        matching_rules.sort(key=lambda x: (-x[0], x[1]))
-        winner = matching_rules[0][2]
+        winner = min(matching_rules, key=lambda rule: rule.order)
         _LOGGER.debug(
             "[%s] Rule '%s' wins (P%d%s%s)",
             target_id, winner.name, winner.priority,
@@ -325,9 +324,10 @@ class RuleEngine:
 
         A rule is active in a scenario when it belongs to it (its
         scenario_ids) and is not switched off in the scenario's
-        rules_disabled list. A safety rule is active in every scenario.
+        rules_disabled list. A safety rule is active in every scenario, and
+        so is a rule independent of the scenario.
         """
-        if rule.safety:
+        if rule.safety or rule.independent:
             return True
         scenario = self.storage.scenarios.get(scenario_id) if scenario_id else None
         if scenario is None:

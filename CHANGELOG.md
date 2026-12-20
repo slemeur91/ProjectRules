@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.7 (2026-12-20)
+
+- Onglet Règles : deux listes par projet. Les règles **indépendantes du
+  scénario** s'appliquent quel que soit le scénario actif et passent avant les
+  autres ; celles **selon le scénario** ne s'appliquent que dans leurs
+  scénarios. Le choix se fait dans l'éditeur de la règle, et chaque liste a son
+  ordre et son bouton d'ajout. Les règles indépendantes ne sont plus répétées
+  dans chaque scénario de l'onglet Projets.
+- Conversion automatique de la configuration et des anciens exports : dans un
+  projet qui a plusieurs scénarios, les règles en tête de liste qui
+  s'appliquent dans tous deviennent indépendantes. L'ordre et la règle qui
+  l'emporte ne changent pas, et rien n'est envoyé.
+- API WebSocket : `independent` pour `project_rules/rule/add` et
+  `project_rules/rule/update`.
+- Correction, conditions « Jour de la semaine » et « Météo » : un choix ajouté
+  dans une nouvelle condition apparaissait aussi dans les suivantes.
+- Correction, condition numérique d'une entité : après l'ajout en YAML d'une
+  deuxième limite, le formulaire n'en montrait qu'une et pouvait supprimer
+  l'autre.
+- Correction, condition d'état d'une entité : une durée écrite comme un modèle
+  (`for: {minutes: "{{ … }}"}`) était affichée à 0 dans le formulaire et pouvait
+  être effacée. Elle se modifie maintenant en YAML.
+- Correction : les modèles des actions avec `{% do %}`, `{% break %}` ou
+  `{% continue %}` étaient refusés.
+- Correction : une date impossible dans une condition en YAML (`2026-13-45`)
+  affiche maintenant l'erreur de saisie.
+- Correction, onglet Règles sur mobile : un nom d'entité très long dépassait de
+  l'écran.
+
 ## 0.1.6 (2026-12-20)
 
 - Export et import au choix (Paramètres › Sauvegarde) : une fenêtre propose la

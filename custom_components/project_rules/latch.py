@@ -65,11 +65,11 @@ class LatchMixin:
         return rule if self.engine.rule_applies_to(rule, target_id) else None
 
     def _outranks(self, rule_id: str, other_id: str) -> bool:
-        """Whether rule_id wins over other_id (engine order: priority, then id)."""
+        """Whether rule_id wins over other_id (engine order)."""
         rule, other = self.storage.rules.get(rule_id), self.storage.rules.get(other_id)
         if rule is None or other is None:
             return False
-        return (-rule.priority, rule.id) < (-other.priority, other.id)
+        return rule.order < other.order
 
     def _apply_safety_latch(
         self, target_id: str, match: RuleMatch | None, in_grace: bool = False
