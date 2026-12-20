@@ -150,6 +150,7 @@ export const EventsMixin = (Base) => class extends Base {
       // Drop the edits (confirmed when there are some) and close the editor
       case "rule-cancel":
         this._confirmLeaveRule(() => {
+          this._keepEditedList();
           this._setExpandedRule(null);
           this._render();
           this._stopCondPreview();
@@ -159,7 +160,7 @@ export const EventsMixin = (Base) => class extends Base {
         const next = this._expandedRule === actionEl.dataset.id ? null : actionEl.dataset.id;
         this._confirmLeaveRule(() => {
           this._setExpandedRule(next);
-          this._expandedList = actionEl.dataset.list;
+          this._expandedList = this._ruleOpen = actionEl.dataset.list;
           this._render();
           if (this._expandedRule) this._startCondPreview(); else this._stopCondPreview();
         });
@@ -219,10 +220,10 @@ export const EventsMixin = (Base) => class extends Base {
         break;
       }
       case "rule-list-toggle": this._onRuleListToggle(actionEl.dataset.list); break;
-      case "rule-add-start": this._addingRule = actionEl.dataset.list; this._render(); break;
+      case "rule-add-start": this._addingRule = this._ruleOpen = actionEl.dataset.list; this._render(); break;
       case "rule-filter-clear":
         this._ruleFilter = { target: "", scenario: "" };
-        this._ruleOpenFiltered = {};
+        this._ruleFolded = new Set();
         this._render();
         break;
       case "rule-add-cancel": this._addingRule = false; this._render(); break;
@@ -345,7 +346,7 @@ export const EventsMixin = (Base) => class extends Base {
       const value = el.value || "";
       const apply = () => {
         this._ruleFilter[key] = value;
-        this._ruleOpenFiltered = {};
+        this._ruleFolded = new Set();
         // The open rule is closed when the new filter no longer shows it
         const open = this._expandedRule && (this._config.rules || {})[this._expandedRule];
         const f = this._effectiveRuleFilter();

@@ -15,8 +15,7 @@ export const ScenariosMixin = (Base) => class extends Base {
     // The choice of the scenario first, folded
     let html = this._renderScenarioSelection();
     // Not repeated in each scenario
-    const independent = Object.values(rules).filter(r => r.independent).length;
-    if (independent) html += `<div class="sc-independent">${this._esc(this._t("scenario_independent_note").replace("{n}", independent))}</div>`;
+    html += this._renderIndependentCard(rules);
     html += '<div class="card-grid">';
 
     for (const sc of entries) {
@@ -453,10 +452,10 @@ export const ScenariosMixin = (Base) => class extends Base {
     const fmt = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
     const rows = [];
     let untimed = 0;
-    ruleEntries.forEach((r, ri) => {
+    ruleEntries.forEach(({ r, n }) => {
       const slots = this._rulePlanning(r);
       if (!slots) { untimed++; return; }
-      rows.push({ r, ri, segs: this._planningSegments(slots) });
+      rows.push({ r, n, segs: this._planningSegments(slots) });
     });
     if (!rows.length) return "";
     const now = isActive ? this._nowMinute() : null;
@@ -470,21 +469,52 @@ export const ScenariosMixin = (Base) => class extends Base {
       const m = /^(.+?)\s*[·:\-–]\s+(.+)$/.exec(name);
       return m && m[1].toLowerCase() === prefix ? m[2] : name;
     };
-    for (const [row, { r, ri, segs }] of rows.entries()) {
+    for (const [row, { r, n, segs }] of rows.entries()) {
       const off = r.enabled === false || (!r.safety && (sc.rules_disabled || []).includes(r.id));
       const color = row % 5;
       const bars = segs.map(s => {
         const tip = `${fmt(s.from)}–${fmt(s.to)} · ${r.name}${s.value === "maybe" ? " (" + this._t("sc_plan_conditional") + ")" : ""}${off ? " · " + this._t("sc_plan_off") : ""}`;
         return `<span class="pl-seg pl-c${color}${s.value === "maybe" ? " pl-maybe" : ""}${off ? " pl-off" : ""}" style="left:${pct(s.from)};width:${pct(s.to - s.from)}" title="${this._esc(tip)}"></span>`;
       }).join("");
-      html += `<div class="pl-row"><span class="pl-name" title="${this._esc(r.name)}">#${ri + 1} ${this._esc(short(r.name))}</span><div class="pl-bar">${bars}${nowMark}</div></div>`;
+      html += `<div class="pl-row"><span class="pl-name" title="${this._esc(r.name)}">#${n} ${this._esc(short(r.name))}</span><div class="pl-bar">${bars}${nowMark}</div></div>`;
     }
     if (untimed) html += `<div class="pl-foot">${this._esc(this._t("sc_plan_untimed").replace("{n}", untimed))}</div>`;
     return html + "</div>";
   }
 
+  // Same numbers as in the Rules and Status tabs
+  _numberedRules(rules) {
+    return this._rulesByPriority(rules).map((r, i) => ({ r, n: i + 1 }));
+  }
+
+  // The rules independent of the scenario, above the scenarios. Their toggle
+  // is the one of the Rules tab.
+  _renderIndependentCard(rules) {
+    const entries = this._numberedRules(rules).filter(({ r }) => r.independent);
+    if (!entries.length) return "";
+    const row = ({ r, n }) => `<div class="sc-rule-row${r.enabled === false ? " sc-rule-off" : ""}">
+        <span class="sc-rule-label"><span class="priority-badge">#${n}</span><span>${this._esc(r.name)}</span>${r.safety ? this._safetyBadge() : ""}</span>
+        <label class="toggle">
+          <input type="checkbox" ${r.enabled === false ? "" : "checked"} data-action="rule-toggle-enabled" data-id="${this._esc(r.id)}" aria-label="${this._esc(this._t("rule_enabled_aria").replace("{name}", () => r.name || r.id))}">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>`;
+    return `<div class="scenario-card sc-independent">
+      <div class="sc-header"><div>
+        <div class="sc-name">${this._esc(this._t("rule_section_independent"))}</div>
+        <div class="rule-section-hint">${this._esc(this._t("scenario_independent_hint"))}</div>
+      </div></div>
+      ${this._renderScenarioPlanning({ name: "" }, entries, true)}
+      <div class="sc-rules">${entries.map(row).join("")}</div>
+    </div>`;
+  }
+
+  _safetyBadge() {
+    return `<span class="rule-safety-badge" title="${this._esc(this._t("rule_safety"))}">${this._lucideIcon("shield", 12)}${this._esc(this._t("rule_safety_badge"))}</span>`;
+  }
+
   _renderScenarioCard(sc, rules, isActive) {
-    const ruleEntries = this._rulesByPriority(rules).filter(r => this._ruleInScenario(r, sc.id));
+    const ruleEntries = this._numberedRules(rules).filter(({ r }) => this._ruleInScenario(r, sc.id));
     let html = `<div class="scenario-card${isActive ? " active-scenario" : ""}">
       <div class="sc-header">
         <div class="sc-name">
@@ -505,14 +535,14 @@ export const ScenariosMixin = (Base) => class extends Base {
     if (ruleEntries.length === 0) {
       html += `<div class="scenario-no-rules">${this._t(Object.keys(rules || {}).length ? "scenario_no_member_rules" : "scenario_no_rules")}</div>`;
     } else {
-      for (const [ri, r] of ruleEntries.entries()) {
+      for (const { r, n } of ruleEntries) {
         const disabled = !r.safety && (sc.rules_disabled || []).includes(r.id);
         // A rule switched off in the Rules tab never runs, whatever the
         // scenario says: show it greyed out. Its scenario toggle stays usable
         // and takes effect once the rule is enabled again.
         const ruleOff = r.enabled === false;
         html += `<div class="sc-rule-row${ruleOff ? " sc-rule-off" : ""}"${ruleOff ? ` title="${this._esc(this._t("scenario_rule_off_hint"))}"` : ""}>
-          <span class="sc-rule-label"><span class="priority-badge">#${ri + 1}</span><span${disabled ? ' class="sc-rule-disabled"' : ""}>${this._esc(r.name)}</span>${r.safety ? `<span class="rule-safety-badge" title="${this._esc(this._t("rule_safety"))}">${this._lucideIcon("shield", 12)}${this._esc(this._t("rule_safety_badge"))}</span>` : ""}${ruleOff ? `<span class="sc-rule-off-badge">${this._esc(this._t("scenario_rule_off"))}</span>` : ""}</span>
+          <span class="sc-rule-label"><span class="priority-badge">#${n}</span><span${disabled ? ' class="sc-rule-disabled"' : ""}>${this._esc(r.name)}</span>${r.safety ? this._safetyBadge() : ""}${ruleOff ? `<span class="sc-rule-off-badge">${this._esc(this._t("scenario_rule_off"))}</span>` : ""}</span>
           ${r.safety ? `<span class="sc-rule-always">${this._esc(this._t("scenario_rule_always"))}</span>` : `<label class="toggle">
             <input type="checkbox" ${!disabled ? "checked" : ""} data-action="scenario-rule-toggle" data-scenario="${this._esc(sc.id)}" data-rule="${this._esc(r.id)}">
             <span class="toggle-slider"></span>

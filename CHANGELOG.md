@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.9 (2026-12-20)
+
+- Onglet Règles : un seul bloc est déplié à la fois, règles indépendantes du
+  scénario ou scénario. En déplier un replie le précédent. À l'ouverture, c'est
+  le scénario actif.
+- Onglet Projets : les règles indépendantes du scénario ont leur carte au-dessus
+  des scénarios, avec leur planning et leur interrupteur (le même que dans
+  l'onglet Règles).
+- Les numéros des règles sont les mêmes dans les onglets Règles, Projets et État.
+- Onglet État : les cibles sont regroupées selon leur règle : indépendantes du
+  scénario, selon le scénario actif, aucune règle.
+- Correction, onglet Projets sur mobile : les boutons d'un scénario pouvaient
+  dépasser de l'écran.
+- Correction, onglet Règles : le formulaire d'ajout d'une règle reste affiché,
+  avec le nom saisi, quand le scénario actif ou le filtre change.
+
 ## 0.1.8 (2026-12-20)
 
 - Onglet Règles, partie « Selon le scénario » : les règles sont regroupées par

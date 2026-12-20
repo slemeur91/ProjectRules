@@ -47,7 +47,9 @@ services**, puis ses fichiers (avec HACS ou à la main).
 ![Onglet État : règle et statut de chaque cible, projet par projet](images/etat.png)
 
 L'onglet **État** s'ouvre en premier. Pour chaque projet, il donne le scénario
-actif et depuis quand, puis une ligne par cible :
+actif et depuis quand, puis une ligne par cible. Les cibles sont regroupées selon
+leur règle : indépendantes du scénario, selon le scénario actif, aucune règle.
+Chaque ligne montre :
 
 - son état actuel (consigne et température mesurée d'un thermostat, position
   d'un volet…) et, quand elle diffère, la valeur attendue par sa règle ;
@@ -111,8 +113,7 @@ ligne de 0 h à 24 h pour chaque règle qui a une condition « Heure comprise
 entre », dans l'ordre des priorités. Une plage plus pâle dépend aussi d'autres
 conditions, une plage hachurée est celle d'une règle désactivée dans ce
 scénario. Le trait rouge marque l'heure actuelle sur le scénario actif. Les
-règles indépendantes du scénario n'y sont pas répétées : leur nombre est indiqué
-au-dessus des cartes.
+règles indépendantes du scénario ont leur propre carte, au-dessus des scénarios.
 
 ### Frise d'une règle
 
@@ -141,7 +142,7 @@ modification :
   règle remplie la plus prioritaire l'emporte. Elle peut l'emporter pour
   certaines de ses entités seulement. Les règles indépendantes du scénario
   passent toujours avant celles qui en dépendent ; ces dernières sont regroupées
-  par scénario, dans des groupes repliables. Une règle sans action ne s'applique
+  par scénario, un seul bloc étant déplié à la fois. Une règle sans action ne s'applique
   à rien.
 - **Conditions** en groupes ET/OU, inversables (NON), avec durée de stabilité
   et hystérésis : soleil (élévation), température, heures, aube, lever,

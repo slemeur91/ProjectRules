@@ -93,7 +93,7 @@ export const RulesMixin = (Base) => class extends Base {
     const rules = this._projectRules();
     const all = this._rulesByPriority(rules);
     const f = this._effectiveRuleFilter();
-    const filtering = Object.values(f).some(Boolean);
+    const filtering = this._ruleFiltering();
     const matching = filtering ? all.filter(r => this._ruleMatchesFilter(r, f)) : all;
 
     let html = all.length ? this._renderRuleFilterBar(f, matching.length, all.length) : "";
@@ -104,6 +104,8 @@ export const RulesMixin = (Base) => class extends Base {
 
     const groups = this._ruleLists(all);
     const edited = this._editedRuleList(groups);
+    // Its scenario was deleted meanwhile
+    if (this._addingRule && !groups.some(g => g.key === this._addingRule)) this._addingRule = false;
     const matches = new Set(matching.map(r => r.id));
     // Rows of a group: those matching the filter, and the one being edited
     const ctx = { all, filtering, edited };
@@ -117,15 +119,19 @@ export const RulesMixin = (Base) => class extends Base {
 
     // The independent rules first: they always win
     const independent = view[0];
-    html += this._renderRuleSection("independent", independent.count, edited === "independent",
-      (independent.shown.length ? rows(independent) : empty(filtering ? "rule_filter_none" : "rule_independent_none"))
+    html += this._renderRuleGroup(independent, independent.key === edited,
+      `<div class="rule-section-hint">${this._esc(this._t("rule_section_independent_hint"))}</div>`
+      + (independent.shown.length ? rows(independent) : empty(filtering ? "rule_filter_none" : "rule_independent_none"))
       + this._renderRuleAdd(independent));
 
     // Then one group per scenario
-    const subgroups = view.slice(1).filter(g => !filtering || g.shown.length);
-    html += this._renderRuleSection("scenario", matching.filter(r => !r.independent).length, !!edited && edited !== "independent",
-      subgroups.map(g => this._renderRuleGroup(g, g.key === edited, (g.shown.length ? rows(g) : empty("none")) + this._renderRuleAdd(g))).join("")
-      || empty(filtering ? "rule_filter_none" : "none"));
+    const subgroups = view.slice(1).filter(g => !filtering || g.shown.length || g.key === this._addingRule);
+    html += `<div class="rule-section-head">
+      <div class="rule-section-title">${this._esc(this._t("rule_section_scenario"))}<span class="rule-section-count">${matching.filter(r => !r.independent).length}</span></div>
+      <div class="rule-section-hint">${this._esc(this._t("rule_section_scenario_hint"))}</div>
+    </div>`;
+    html += subgroups.map(g => this._renderRuleGroup(g, g.key === edited, (g.shown.length ? rows(g) : empty("none")) + this._renderRuleAdd(g))).join("")
+      || empty(filtering ? "rule_filter_none" : "none");
     return html;
   }
 
@@ -151,18 +157,29 @@ export const RulesMixin = (Base) => class extends Base {
     return this._expandedRule ? this._ruleListOf(this._expandedRule, lists) : null;
   }
 
-  // Folded by the user, or at first: only the active scenario is unfolded.
-  // With a filter everything found is shown, and folded apart.
-  _ruleListOpen(key) {
-    const filtering = Object.values(this._effectiveRuleFilter()).some(Boolean);
-    const own = (filtering ? this._ruleOpenFiltered : this._ruleOpen)[key];
-    if (own !== undefined) return own;
-    return filtering || !key.startsWith("sc:") || key === "sc:" + this._project()?.active_scenario_id;
+  // One list unfolded at a time: the active scenario at first, then the one
+  // chosen (null: none). With a filter, everything found is unfolded and each
+  // list is folded on its own.
+  _ruleFiltering() {
+    return Object.values(this._effectiveRuleFilter()).some(Boolean);
   }
 
-  _setRuleListOpen(key, open) {
-    const filtering = Object.values(this._effectiveRuleFilter()).some(Boolean);
-    (filtering ? this._ruleOpenFiltered : this._ruleOpen)[key] = open;
+  _ruleListOpen(key) {
+    if (this._ruleFiltering()) return !this._ruleFolded.has(key);
+    // Always unfolded around the rule being edited or added
+    if (key === this._addingRule) return true;
+    const lists = this._ruleLists();
+    // Not chosen yet, or its scenario was deleted: the active scenario
+    const chosen = this._ruleOpen === null || lists.some(l => l.key === this._ruleOpen)
+      ? this._ruleOpen : "sc:" + this._project()?.active_scenario_id;
+    return key === (this._editedRuleList(lists) || chosen);
+  }
+
+  // The list of the rule being closed stays unfolded (chosen under a filter,
+  // or new since the rule moved to the other part)
+  _keepEditedList() {
+    const key = this._editedRuleList(this._ruleLists());
+    if (key) this._ruleOpen = key;
   }
 
   // Unfolds the list of a rule, to show it
@@ -170,8 +187,8 @@ export const RulesMixin = (Base) => class extends Base {
     const key = this._ruleListOf(ruleId);
     if (!key) return;
     this._expandedList = key;
-    this._setRuleListOpen(key, true);
-    if (key !== "independent") this._setRuleListOpen("scenario", true);
+    this._ruleFolded.delete(key);
+    this._ruleOpen = key;
   }
 
   // The row of a rule, in the list it was opened from
@@ -180,19 +197,22 @@ export const RulesMixin = (Base) => class extends Base {
     return rows.find(r => r.dataset.list === this._expandedList) || rows[0] || null;
   }
 
+  // Unfolding a list folds the previous one, and closes the rule edited there
   _onRuleListToggle(key) {
+    const filtering = this._ruleFiltering();
     const edited = this._editedRuleList(this._ruleLists());
-    const inside = (k) => !!k && (k === key || (key === "scenario" && k !== "independent"));
-    // Always unfolded around the rule being edited
-    const open = this._ruleListOpen(key) || inside(edited);
+    const open = this._ruleListOpen(key) || key === edited;
+    const folds = (k) => !!k && (filtering ? open && k === key : open || k !== key);
     const apply = () => {
-      if (open && inside(edited)) { this._setExpandedRule(null); this._stopCondPreview(); }
-      if (open && inside(this._addingRule)) this._addingRule = false;
-      this._setRuleListOpen(key, !open);
+      if (folds(edited)) { this._setExpandedRule(null); this._stopCondPreview(); }
+      if (folds(this._addingRule)) this._addingRule = false;
+      if (!filtering) this._ruleOpen = open ? null : key;
+      else if (open) this._ruleFolded.add(key);
+      else this._ruleFolded.delete(key);
       this._render();
       this.shadowRoot.querySelector(`[data-action="rule-list-toggle"][data-list="${CSS.escape(key)}"]`)?.focus();
     };
-    if (open && inside(edited)) this._confirmLeaveRule(apply); else apply();
+    if (folds(edited)) this._confirmLeaveRule(apply); else apply();
   }
 
   // One rule: its row and, when open, its editor
@@ -276,20 +296,7 @@ export const RulesMixin = (Base) => class extends Base {
     return html;
   }
 
-  // A main section, "independent" of the scenario or "scenario", foldable
-  _renderRuleSection(key, count, editing, body) {
-    const open = editing || this._ruleListOpen(key);
-    return `<section class="rule-section${open ? " open" : ""}" data-rule-section="${key}">
-      <button class="rule-section-head" data-action="rule-list-toggle" data-list="${key}" aria-expanded="${open}">
-        <span class="project-chevron" aria-hidden="true">▾</span>
-        <span class="rule-section-title">${this._esc(this._t("rule_section_" + key))}</span>
-        <span class="rule-section-count">${count}</span>
-      </button>
-      ${open ? `<div class="rule-section-hint">${this._esc(this._t("rule_section_" + key + "_hint"))}</div>${body}` : ""}
-    </section>`;
-  }
-
-  // The rules of one scenario, foldable
+  // One list, foldable: the independent rules or those of a scenario
   _renderRuleGroup(group, editing, body) {
     const open = editing || this._ruleListOpen(group.key);
     const sc = group.scenario;
@@ -298,7 +305,7 @@ export const RulesMixin = (Base) => class extends Base {
       <button class="rule-group-title" data-action="rule-list-toggle" data-list="${this._esc(group.key)}" aria-expanded="${open}">
         <span class="project-chevron" aria-hidden="true">▾</span>
         ${sc?.icon ? `<ha-icon icon="${this._esc(sc.icon)}"></ha-icon>` : ""}
-        <span class="rule-group-name">${this._esc(sc ? sc.name : this._t("rule_list_none"))}</span>
+        <span class="rule-group-name">${this._esc(sc ? sc.name : this._t(group.key === "none" ? "rule_list_none" : "rule_section_independent"))}</span>
         ${active ? `<span class="chip">${this._esc(this._t("active"))}</span>` : ""}
         <span class="rule-section-count">${group.count}</span>
       </button>
@@ -312,7 +319,7 @@ export const RulesMixin = (Base) => class extends Base {
     if (this._addingRule === group.key) return this._renderRuleAddForm();
     const label = group.scenario
       ? this._t("rule_add_scenario").replace("{name}", () => group.scenario.name) : this._t("rule_add_independent");
-    return `<button class="btn ${group.scenario ? "btn-secondary btn-sm" : "btn-primary"}" data-action="rule-add-start" data-list="${this._esc(group.key)}">+ ${this._esc(label)}</button>`;
+    return `<button class="btn btn-secondary btn-sm" data-action="rule-add-start" data-list="${this._esc(group.key)}">+ ${this._esc(label)}</button>`;
   }
 
   // Scenarios a rule applies to, shown after its name. A scenario where the
@@ -439,13 +446,15 @@ export const RulesMixin = (Base) => class extends Base {
   }
 
   _renderRuleAddForm() {
+    // What is typed survives the renders
+    const typed = (field) => this.shadowRoot.querySelector(`[data-rule-new-field="${field}"]`);
     let html = `<div class="inline-form mt-16">
       <div class="form-group">
         <label>${this._t("name")}</label>
-        <input type="text" value="" data-rule-new-field="name" maxlength="100" placeholder="${this._t("name")}">
+        <input type="text" value="${this._esc(typed("name")?.value || "")}" data-rule-new-field="name" maxlength="100" placeholder="${this._t("name")}">
       </div>
       <label class="rule-noaction-inline rule-noaction-new">
-        <input type="checkbox" data-rule-new-field="no_action">
+        <input type="checkbox" data-rule-new-field="no_action"${typed("no_action")?.checked ? " checked" : ""}>
         <span>${this._t("rule_no_action")}</span>
       </label>
       <div class="form-actions">
