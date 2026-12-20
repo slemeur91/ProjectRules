@@ -383,7 +383,7 @@ class TestRuleNotifications:
         await home.api(api.ws_settings_update, notification_channels=[
             SATELLITE, {**SATELLITE, "id": "sat2", "name": "Satellite 2"}])
         await home.rule("Alerte", notify={"channels": ["sat", "sat2"], "message": "Alerte"})
-        await asyncio.sleep(0.1)
+        await home.until(lambda: len(heard) == 2)
         assert heard == ["Alerte", "Alerte"]
         keys = [e["data"]["key"] for e in home.coordinator.log_storage.get_entries("notification")]
         assert keys == ["notify_sent", "notify_sent"]

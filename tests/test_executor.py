@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -83,6 +84,13 @@ class Home:
         for _ in range(20):
             await asyncio.sleep(0)
         await self.hass.async_block_till_done()
+
+    async def until(self, condition: Callable[[], Any]) -> None:
+        """Wait for something that takes a real delay, however slow the machine is."""
+        async with asyncio.timeout(10):
+            while not condition():
+                await asyncio.sleep(0.005)
+        await self.settle()
 
     def sent(self) -> list[str]:
         """Services called since the last time, as "service target"."""
@@ -362,11 +370,19 @@ class TestFailures:
                 raise HomeAssistantError("bridge offline")
 
         home.effect = effect
-        with patch.object(executor, "RETRY_DELAY", 0.01):
+        # The retry waits for the test, not for a delay
+        retry = asyncio.Event()
+
+        async def wait(_self, _job, delay: float) -> None:
+            assert delay == executor.RETRY_DELAY
+            await retry.wait()
+
+        status = home.coordinator.executor.status
+        with patch.object(executor.CommandExecutor, "_async_sleep", wait):
             await home.rule("Defaut", actions=TWO)
-            assert home.coordinator.executor.status(SALON)["error"] == "bridge offline"
-            await asyncio.sleep(0.05)
-            await home.settle()
+            assert status(SALON)["error"] == "bridge offline"
+            retry.set()
+            await home.until(lambda: status(SALON) is None)
         assert home.sent() == [
             f"light.turn_off {SALON}", f"light.turn_on {SALON}", f"light.turn_on {SALON}",
         ]
@@ -380,8 +396,9 @@ class TestFailures:
         home.effect = effect
         with patch.object(executor, "RETRY_DELAY", 0.01):
             await home.rule("Defaut", actions=TWO)
-            await asyncio.sleep(0.1)
-            await home.settle()
+            await home.until(
+                lambda: (home.coordinator.executor.status(SALON) or {}).get("status") == "failed"
+            )
         assert home.sent() == [f"light.turn_off {SALON}"] * 3
         assert home.coordinator.executor.status(SALON)["status"] == "failed"
         assert home.logged("command_failed") == ["light.turn_off"]
@@ -405,7 +422,7 @@ class TestFailures:
         home.effect = effect
         with patch.object(executor, "COMMAND_TIMEOUT", 0.01):
             await home.rule("Defaut", actions=ON)
-            await asyncio.sleep(0.05)
+            await home.until(lambda: (home.coordinator.executor.status(SALON) or {}).get("error"))
         assert "no answer" in home.coordinator.executor.status(SALON)["error"]
 
     @pytest.mark.asyncio

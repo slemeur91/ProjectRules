@@ -1,8 +1,6 @@
 """Templates without value, and differences that are not manual changes."""
 from __future__ import annotations
 
-import asyncio
-
 import pytest
 from homeassistant.exceptions import ServiceValidationError
 
@@ -96,9 +94,7 @@ class TestValueNotReady:
         home.hass.states.async_set(SETPOINT, "20")
         await home.rule("T", actions=_template())
         await home.set(SETPOINT, "40")
-        for _ in range(10):
-            await asyncio.sleep(0.005)
-            await home.settle()
+        await home.until(lambda: (home.status() or {}).get("status") == "failed")
         assert home.status()["status"] == "failed"
         home.sent()
         # Same refused value: not tried for ever
