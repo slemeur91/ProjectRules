@@ -93,7 +93,7 @@ Vérification et modifications hors de la règle). Les
 options de la liste sont les noms des scénarios : en renommer un oblige à
 adapter les automatisations qui le choisissent. Le service
 `project_rules.set_scenario` accepte aussi l'identifiant du scénario, qui ne change
-pas (attribut `scenario_id` de la liste lorsqu'il est actif).
+pas quand on le renomme (attribut `scenario_id` de la liste lorsqu'il est actif).
 
 **Limite** : si un groupe de lumières est une cible d'un projet et qu'une de
 ses lampes est une cible d'un autre, les deux projets peuvent agir sur la même
@@ -250,7 +250,7 @@ Les commandes sont envoyées **une fois** à une entité, quand la règle commen
 | Une entité est ajoutée à la règle qui l'emporte | Les actions sont envoyées à cette entité seulement |
 | Une entité est retirée de la règle qui l'emporte | La règle suivante qui l'emporte pour elle envoie ses actions, s'il y en a une |
 | Redémarrage ou rechargement | Attente de 2 minutes, puis envoi seulement si la règle a changé ou si l'envoi n'était pas terminé (il reprend alors du début) |
-| Import | Rien : les règles qui l'emportent au premier calcul qui suit servent de point de départ |
+| Import | Rien pour les projets importés : les règles qui l'emportent au premier calcul qui suit servent de point de départ |
 
 Pour revenir à un état précis, ajoutez en bas de la liste une règle **sans
 condition, avec les actions voulues**. Elle ne s'applique pas quand le projet est coupé.
@@ -378,7 +378,8 @@ Les **canaux** se définissent une seule fois dans Paramètres › Notifications
 | Autre service | N'importe quel service | Ce service, avec seulement les données saisies |
 
 Un canal n'appartient à aucun projet : le même script peut servir à tous les
-projets sans conflit de cibles.
+projets sans conflit de cibles. Un canal **désactivé** n'envoie rien, sans
+erreur.
 
 - Le formulaire **liste les éléments disponibles** dans Home Assistant pour le
   type choisi. Pour « Autre service », la recherche se fait en tapant.
@@ -449,7 +450,18 @@ projets sans conflit de cibles.
 
 ## Import et export
 
-L'export contient toute la configuration et l'import la remplace entièrement.
+Dans Paramètres › Sauvegarde, une fenêtre propose la configuration générale
+(paramètres et canaux) et chaque projet, tous cochés au départ. À l'import, un
+projet coché est ajouté ou remplace entièrement l'existant ; un projet décoché
+ou absent du fichier reste tel quel.
+
+Sans la configuration générale, le fichier ne contient que le nom et le type
+des canaux utilisés. Ceux que vous n'avez pas sont créés désactivés, à
+compléter dans Paramètres › Notifications.
+
+Les services, eux, traitent toujours toute la configuration : un projet absent
+du fichier importé est supprimé.
+
 Si deux projets utilisent la même entité, ou si le fichier est incohérent
 (projet inconnu, nom en double, projet sans scénario, action invalide), tout l'import est refusé
 et rien n'est modifié. Un import ou un export refusé affiche la raison, aussi
@@ -457,7 +469,14 @@ avec les services `project_rules.import_config` et `project_rules.export_config`
 
 ### Anciennes configurations
 
-Dans les versions précédentes, chaque projet déclarait ses cibles. La
+L'identifiant interne d'une règle ou d'un scénario commence maintenant par son
+projet (`chauffage_rdc__confort`) : le même nom peut servir dans plusieurs
+projets. La configuration enregistrée et les anciens exports sont convertis
+automatiquement, sans rien envoyer. Une automatisation qui appelle
+`project_rules.set_scenario` avec un ancien identifiant de scénario continue de
+marcher, même si un autre projet a depuis un scénario du même nom.
+
+Dans les premières versions, chaque projet déclarait ses cibles. La
 configuration enregistrée et les anciens exports sont convertis
 automatiquement :
 
@@ -499,6 +518,8 @@ projets ».
 | `coordinator.py` | Cycle d'évaluation, suivi des entités, journal |
 | `latch.py` | Règles de sécurité à réarmement manuel |
 | `storage.py` | Stockage, import et export |
+| `transfer.py` | Canaux d'un export ou import partiel |
+| `ids.py` | Identifiants des règles et scénarios, conversion des anciens |
 | `entities.py` | Appareils et entités des projets |
 | `select.py`, `switch.py` | Liste du scénario et interrupteur de chaque projet |
 | `sensor.py`, `button.py`, `binary_sensor.py` | Capteur « Cibles hors de la règle », boutons « Reprendre » et « Réarmer tout », capteur « Sécurité à réarmer » |

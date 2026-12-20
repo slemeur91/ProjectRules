@@ -899,7 +899,10 @@ export const PANEL_STYLES = `
   .rule-notify-badge { display: inline-flex; align-items: center; margin-left: 6px; color: var(--ca-secondary-text); }
   .channel-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--ca-border); }
   .channel-row .channel-main { flex: 1; min-width: 0; }
-  .channel-row .channel-target { font-size: 12px; color: var(--ca-secondary-text); }
+  .channel-row .channel-target { font-size: 12px; overflow-wrap: anywhere; color: var(--ca-secondary-text); }
+  .channel-off .channel-main strong, .channel-off .channel-target { opacity: 0.6; }
+  .channel-todo { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--ca-warning, #b35c00); }
+  .channel-row .toggle { flex-shrink: 0; }
   .channel-form { margin-top: 12px; }
   .channel-players { margin-bottom: 6px; }
   .chip-group { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1304,6 +1307,20 @@ export const PANEL_STYLES = `
     gap: 8px;
     justify-content: flex-end;
   }
+
+  .transfer-dialog {
+    box-sizing: border-box;
+    width: 440px;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+  .transfer-dialog h3 { margin: 0 0 12px; font-size: 18px; }
+  .transfer-dialog .actions { margin-top: 16px; }
+  .transfer-list { margin-bottom: 12px; }
+  .transfer-line { display: flex; align-items: center; gap: 10px; padding: 8px 0; cursor: pointer; }
+  .transfer-all { font-weight: 600; border-bottom: 1px solid var(--ca-border); }
+  .transfer-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .transfer-note { font-size: 12px; color: var(--ca-secondary-text); }
 
   /* Multi-select */
   .multi-select {

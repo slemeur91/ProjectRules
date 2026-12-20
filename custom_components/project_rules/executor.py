@@ -46,6 +46,7 @@ from .commands import (
     template_entities,
 )
 from .const import (
+    BASELINE_PROJECTS_KEY,
     DOMAIN,
     HANDLED_RULES_KEY,
     LOG_EVENT_COMMAND,
@@ -176,6 +177,8 @@ class CommandExecutor:
         # The next cycle only records the winners (configuration imported or
         # converted). Survives a restart: the store then has no handled rules.
         self._baseline = False
+        # Same for some projects only (imported one by one); persisted
+        self._baseline_projects: set[str] = set()
         self._stopped = False
         # Expected states being checked or followed, paused targets
         # (persisted: target id -> {rule_id, since, until, mode}), targets
@@ -199,6 +202,10 @@ class CommandExecutor:
             if rule_id is None or isinstance(rule_id, str)
         }
         self._winners = dict(self._handled)
+        stored = self._storage._data.get(BASELINE_PROJECTS_KEY)
+        self._baseline_projects = {
+            p for p in (stored if isinstance(stored, list) else []) if isinstance(p, str)
+        }
         stored = self._storage._data.get(PAUSED_TARGETS_KEY)
         for target_id, pause in (stored if isinstance(stored, dict) else {}).items():
             if isinstance(pause, dict) and isinstance(pause.get("rule_id"), str):
@@ -218,10 +225,9 @@ class CommandExecutor:
         self._handled[target_id] = rule_id
         self._persist()
 
-    @property
-    def in_baseline(self) -> bool:
-        """Whether the next cycle only records the winners (configuration replaced)."""
-        return self._baseline
+    def in_baseline(self, project_id: str | None) -> bool:
+        """Whether the next cycle only records the winners of a project (just imported)."""
+        return self._baseline or project_id in self._baseline_projects
 
     def status(self, target_id: str) -> dict[str, Any] | None:
         """Unfinished or failed commands of a target, or its pause, for the panel."""
@@ -258,7 +264,10 @@ class CommandExecutor:
 
     def forget_targets_except(self, keep: set[str]) -> None:
         """Drop the state of targets that no longer exist."""
-        for target_id in (set(self._winners) | set(self._handled)) - keep:
+        self._forget_targets((set(self._winners) | set(self._handled)) - keep)
+
+    def _forget_targets(self, target_ids: set[str]) -> None:
+        for target_id in target_ids:
             self._supersede(target_id)
             self._winners.pop(target_id, None)
             self._handled.pop(target_id, None)
@@ -334,6 +343,17 @@ class CommandExecutor:
         self._baseline = True
 
     @callback
+    def reset_projects(self, project_ids: set[str], target_ids: set[str]) -> None:
+        """Some projects replaced: their next winners send nothing.
+
+        target_ids: their targets, before and after. The others go on. Called
+        like reset().
+        """
+        self._forget_targets(target_ids)
+        self._baseline_projects |= project_ids
+        self._storage._data[BASELINE_PROJECTS_KEY] = sorted(self._baseline_projects)
+
+    @callback
     def suspend(self) -> None:
         """Send nothing more (Home Assistant is stopping)."""
         self._stopped = True
@@ -368,18 +388,19 @@ class CommandExecutor:
         rule_id = match.rule_id if match else None
         if self._stopped:
             return
-        if target_id in self._paused and not self._baseline:
+        baseline = self.in_baseline(self._storage.targets.get(target_id))
+        if target_id in self._paused and not baseline:
             self._process_paused(target_id, match)
             return
         if (
-            not self._baseline
+            not baseline
             and target_id in self._winners
             and self._winners[target_id] == rule_id
         ):
             if rule_id is not None:
                 self._check_values(target_id, rule_id)
             return
-        if rule_id is None or self._baseline:
+        if rule_id is None or baseline:
             self._supersede(target_id)
             self._drop_watch(target_id)
             self._unconfirmed.pop(target_id, None)
@@ -452,6 +473,10 @@ class CommandExecutor:
         if self._baseline:
             self._baseline = False
             self._persist()
+        if self._baseline_projects:
+            self._baseline_projects.clear()
+            self._storage._data.pop(BASELINE_PROJECTS_KEY, None)
+            self._storage.schedule_save()
 
     @callback
     def execute(self, target_id: str, rule_id: str) -> None:

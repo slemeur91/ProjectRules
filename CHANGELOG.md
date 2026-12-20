@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.6 (2026-12-20)
+
+- Export et import au choix (Paramètres › Sauvegarde) : une fenêtre propose la
+  configuration générale et chaque projet, tous cochés au départ, avec « Tout
+  cocher / décocher ». À l'import, chaque projet est indiqué « nouveau » ou
+  « remplace l'existant ». **Les projets décochés ou absents du fichier restent
+  tels quels** : l'import du panneau ne supprime plus de projet. Les services
+  `export_config` et `import_config` traitent toujours toute la configuration.
+- Sans la configuration générale, le fichier ne contient que le nom et le type
+  des canaux de notification utilisés, jamais leur destinataire. À l'import, un
+  canal déjà présent est utilisé tel quel ; les autres sont créés désactivés,
+  « À compléter ».
+- Canaux de notification : nouvel interrupteur pour activer ou désactiver
+  chaque canal. Un canal désactivé n'envoie rien, sans erreur au journal.
+- Les identifiants internes des règles et des scénarios commencent par leur
+  projet (`chauffage_rdc__confort`) : le même nom peut servir dans plusieurs
+  projets. La configuration et les anciens exports sont convertis
+  automatiquement, sans rien envoyer. `set_scenario` accepte encore les anciens
+  identifiants, même si un autre projet a depuis un scénario du même nom ;
+  l'attribut `scenario_id` de la liste du scénario donne le
+  nouveau.
+- API WebSocket : `project_rules/export` et `project_rules/import` acceptent
+  `projects` et `general`.
+- Correction : un projet dont la notification de changement de scénario
+  utilisait un canal supprimé ne pouvait plus être renommé, activé ni
+  désactivé.
+
 ## 0.1.5 (2026-12-17)
 
 - Panneau : nouvel onglet « État », ouvert en premier. Pour chaque projet,

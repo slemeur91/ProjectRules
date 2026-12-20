@@ -255,7 +255,7 @@ class TestRuleNotifications:
         await home.api(api.ws_project_update, project_id="maison", enabled=True)
         await home.cycle()
         assert home.notified() == []
-        await home.api(api.ws_rule_update, rule_id="soir", enabled=False)
+        await home.api(api.ws_rule_update, rule_id="maison__soir", enabled=False)
         await home.cycle()
         assert home.notified() == []
 
@@ -270,7 +270,7 @@ class TestRuleNotifications:
         await home.api(api.ws_import_config, data=data)
         await home.cycle()
         assert home.notified() == []
-        assert home.storage._data[NOTIFIED_RULES_KEY] == ["soir"]
+        assert home.storage._data[NOTIFIED_RULES_KEY] == ["maison__soir"]
         await home.set("input_boolean.soir", "off")
         assert [n[1]["message"] for n in home.notified()] == ["Soir : terminée"]
 
@@ -412,12 +412,12 @@ class TestRuleNotifications:
     async def test_single_notification_of_a_former_export(self, home) -> None:
         await home.rule("Alerte", conditions=_when("binary_sensor.porte"))
         data = home.storage.get_export_data()
-        data["rules"]["alerte"]["notify"] = {"channels": ["phone"], "message": "Ouverte"}
+        data["rules"]["maison__alerte"]["notify"] = {"channels": ["phone"], "message": "Ouverte"}
         await home.api(api.ws_import_config, data=data)
-        saved = home.storage.rules["alerte"].notify
+        saved = home.storage.rules["maison__alerte"].notify
         assert [(n["channels"], n["message"], n["on_start"], n["on_end"]) for n in saved] == [
             (["phone"], "Ouverte", True, False)]
-        assert home.storage.get_export_data()["rules"]["alerte"]["notify"] == saved
+        assert home.storage.get_export_data()["rules"]["maison__alerte"]["notify"] == saved
 
     def test_notifications_read(self) -> None:
         phone = {"channels": ["phone"]}
@@ -438,8 +438,8 @@ class TestRuleNotifications:
         # A channel deleted since may stay named by the saved rule
         await home.rule("R", notify=[{"channels": ["phone"]}, {"channels": ["mail"]}])
         await home.api(api.ws_settings_update, notification_channels=[PHONE])
-        await home.api(api.ws_rule_update, rule_id="r", notify=[{"channels": ["mail"]}])
-        await home.api(api.ws_rule_update, rule_id="r", notify=notify, error="unknown_channel")
+        await home.api(api.ws_rule_update, rule_id="maison__r", notify=[{"channels": ["mail"]}])
+        await home.api(api.ws_rule_update, rule_id="maison__r", notify=notify, error="unknown_channel")
 
     @pytest.mark.asyncio
     async def test_channel_tried_from_the_settings(self, home) -> None:
@@ -467,7 +467,7 @@ class TestRuleNotifications:
                         notify={"channels": ["phone"]})
         await home.set("binary_sensor.porte", "on")
         home.notified()
-        await home.api(api.ws_rule_update, rule_id="alerte", name="Porte")
+        await home.api(api.ws_rule_update, rule_id="maison__alerte", name="Porte")
         await home.cycle()
         assert home.notified() == []
 

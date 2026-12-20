@@ -173,14 +173,14 @@ class TestSending:
         home.sent()
         await home.set("input.salon", "on")
         assert home.sent() == [f"light.turn_off {SALON}"]
-        assert home.coordinator.get_active_rules() == {"salon": [SALON], "tout": [CUISINE]}
+        assert home.coordinator.get_active_rules() == {"maison__salon": [SALON], "maison__tout": [CUISINE]}
 
     @pytest.mark.asyncio
     async def test_adding_an_entity_only_sends_to_it(self, home) -> None:
         """The rule starts to win it; nothing changes for the others."""
         await home.rule("Tout", actions=ON)
         home.sent()
-        await home.api(api.ws_rule_update, rule_id="tout",
+        await home.api(api.ws_rule_update, rule_id="maison__tout",
                        actions=[_action("light.turn_on", SALON, CUISINE)])
         await home.cycle()
         assert home.sent() == [f"light.turn_on {CUISINE}"]
@@ -190,7 +190,7 @@ class TestSending:
         await home.rule("Haut", actions=ON)
         await home.rule("Bas", actions=OFF)
         home.sent()
-        await home.api(api.ws_rule_update, rule_id="haut", actions=[])
+        await home.api(api.ws_rule_update, rule_id="maison__haut", actions=[])
         await home.cycle()
         assert home.sent() == [f"light.turn_off {SALON}"]
 
@@ -235,21 +235,21 @@ class TestEdits:
     async def test_saving_or_renaming_sends_nothing_execute_does(self, home) -> None:
         await home.rule("Defaut", actions=ON)
         home.sent()
-        await home.api(api.ws_rule_update, rule_id="defaut", name="Repos", actions=OFF)
+        await home.api(api.ws_rule_update, rule_id="maison__defaut", name="Repos", actions=OFF)
         await home.cycle()
         assert home.sent() == []
-        await home.api(api.ws_rule_execute, rule_id="repos")
+        await home.api(api.ws_rule_execute, rule_id="maison__repos")
         await home.settle()
         assert home.sent() == [f"light.turn_off {SALON}"]
 
     @pytest.mark.asyncio
     async def test_execute_refused_when_it_would_do_nothing(self, home) -> None:
         await home.rule("Soir", conditions=_when("input.soir"), actions=ON)
-        await home.api(api.ws_rule_execute, rule_id="soir", error="rule_not_winning")
+        await home.api(api.ws_rule_execute, rule_id="maison__soir", error="rule_not_winning")
         await home.rule("Vide", no_action=True, hold_ids=[SALON])
-        await home.api(api.ws_rule_execute, rule_id="vide", error="no_command")
+        await home.api(api.ws_rule_execute, rule_id="maison__vide", error="no_command")
         home.coordinator._startup_time += STARTUP_GRACE_PERIOD + 1
-        await home.api(api.ws_rule_execute, rule_id="vide", error="starting")
+        await home.api(api.ws_rule_execute, rule_id="maison__vide", error="starting")
         assert home.sent() == []
 
     @pytest.mark.asyncio
@@ -258,7 +258,7 @@ class TestEdits:
         await home.rule("Defaut", actions=ON)
         home.sent()
         with patch.object(home.coordinator, "async_request_refresh"):
-            await home.api(api.ws_rule_delete, rule_id="defaut")
+            await home.api(api.ws_rule_delete, rule_id="maison__defaut")
             await home.api(api.ws_rule_add, project_id="maison", name="Defaut",
                            actions=OFF)
         await home.cycle()
@@ -301,7 +301,7 @@ class TestEdits:
     async def test_data_can_never_replace_the_target(self, home) -> None:
         """Second protection, when sending (the first one refuses the data)."""
         await home.rule("Soir", conditions=_when("input.soir"), actions=ON)
-        home.storage.rules["soir"].actions[0].data["entity_id"] = CUISINE
+        home.storage.rules["maison__soir"].actions[0].data["entity_id"] = CUISINE
         await home.set("input.soir", "on")
         assert home.sent() == [f"light.turn_on {SALON}"]
 
@@ -309,7 +309,7 @@ class TestEdits:
     async def test_saved_command_kept_while_its_service_is_missing(self, home) -> None:
         await home.rule("Soir", conditions=_when("input.soir"), actions=ON)
         home.hass.services.async_remove("light", "turn_on")
-        await home.api(api.ws_rule_update, rule_id="soir", name="Nuit", actions=ON)
+        await home.api(api.ws_rule_update, rule_id="maison__soir", name="Nuit", actions=ON)
         await home.set("input.soir", "on")
         assert home.sent() == []
         assert "unknown service" in home.coordinator.executor.status(SALON)["error"]
@@ -323,7 +323,7 @@ class TestEdits:
             assert detail == "light.absente"
         await home.rule("Soir", conditions=_when("input.soir"), actions=ON)
         home.hass.states.async_remove(SALON)
-        await home.api(api.ws_rule_update, rule_id="soir", actions=OFF)
+        await home.api(api.ws_rule_update, rule_id="maison__soir", actions=OFF)
 
 
 class TestFailures:
@@ -455,7 +455,7 @@ class TestOverlap:
         # Only the last winner: neither the second command nor "Rule b"
         assert blocked.sent() == [f"light.turn_on {SALON}"]
         assert blocked.most_active == 1
-        assert blocked.storage._data[HANDLED_RULES_KEY] == {SALON: "rule_a"}
+        assert blocked.storage._data[HANDLED_RULES_KEY] == {SALON: "maison__rule_a"}
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("change", ["rule", "master", "project", "no_action"])
@@ -469,7 +469,7 @@ class TestOverlap:
             storage._invalidate_cache()
         else:
             key, value = ("enabled", False) if change == "rule" else ("no_action", True)
-            storage._data["rules"]["defaut"][key] = value
+            storage._data["rules"]["maison__defaut"][key] = value
             storage._invalidate_cache()
         blocked.release.set()
         await blocked.settle()
@@ -479,7 +479,7 @@ class TestOverlap:
     async def test_import_between_two_commands_sends_nothing_more(self, blocked) -> None:
         """Same rule id, and no cycle before the first command ends."""
         data = blocked.storage.get_export_data()
-        data["rules"]["defaut"]["actions"] = ON
+        data["rules"]["maison__defaut"]["actions"] = ON
         await blocked.storage.async_import_data(data, blocked.coordinator.executor.reset)
         blocked.release.set()
         await blocked.settle()
@@ -555,10 +555,10 @@ class TestBaseline:
         """Configuration whose only rule would turn the living room off."""
         await home.rule("Defaut", actions=ON)
         data = home.storage.get_export_data()
-        assert data["rules"]["defaut"]["actions"] == ON
+        assert data["rules"]["maison__defaut"]["actions"] == ON
         assert HANDLED_RULES_KEY not in data and "test_mode" not in data["projects"]["maison"]
-        data["rules"]["nouvelle"] = {
-            **data["rules"].pop("defaut"), "id": "nouvelle", "name": "Nouvelle", "actions": OFF,
+        data["rules"]["maison__nouvelle"] = {
+            **data["rules"].pop("maison__defaut"), "id": "maison__nouvelle", "name": "Nouvelle", "actions": OFF,
         }
         home.sent()
         return data
@@ -587,13 +587,13 @@ class TestBaseline:
         with patch.object(home.storage._store, "async_save", save_during_cycle):
             await self._import(home, imported, by_service)
         await home.cycle()
-        assert home.coordinator.get_active_rules() == {"nouvelle": [SALON]}
+        assert home.coordinator.get_active_rules() == {"maison__nouvelle": [SALON]}
         assert home.sent() == []
-        assert home.storage._data[HANDLED_RULES_KEY] == {SALON: "nouvelle"}
+        assert home.storage._data[HANDLED_RULES_KEY] == {SALON: "maison__nouvelle"}
 
     @pytest.mark.asyncio
     async def test_next_winner_is_sent_after_an_import(self, home, imported) -> None:
-        imported["rules"]["nouvelle"]["conditions"] = _when("input.soir")
+        imported["rules"]["maison__nouvelle"]["conditions"] = _when("input.soir")
         await self._import(home, imported)
         await home.cycle()
         await home.set("input.soir", "on")
@@ -602,10 +602,10 @@ class TestBaseline:
     @pytest.mark.asyncio
     async def test_import_drops_waiting_commands(self, home, imported) -> None:
         await home.set(SALON, "unavailable")
-        await home.api(api.ws_rule_execute, rule_id="defaut")
+        await home.api(api.ws_rule_execute, rule_id="maison__defaut")
         assert home.coordinator.executor.status(SALON)["status"] == "waiting"
         # Same rule id: the job would otherwise send the imported actions
-        imported["rules"] = {"defaut": {**imported["rules"]["nouvelle"], "id": "defaut"}}
+        imported["rules"] = {"defaut": {**imported["rules"]["maison__nouvelle"], "id": "defaut"}}
         await self._import(home, imported)
         await home.set(SALON, "off")
         assert home.sent() == []
@@ -615,13 +615,13 @@ class TestBaseline:
         home.coordinator._startup_time += STARTUP_GRACE_PERIOD + 1
         await self._import(home, imported)
         await TestRestart._reload(home)
-        assert home.coordinator.get_active_rules() == {"nouvelle": [SALON]}
+        assert home.coordinator.get_active_rules() == {"maison__nouvelle": [SALON]}
         assert home.sent() == []
 
     @pytest.mark.asyncio
     async def test_failed_import_keeps_waiting_commands(self, home, imported) -> None:
         await home.set(SALON, "unavailable")
-        await home.api(api.ws_rule_execute, rule_id="defaut")
+        await home.api(api.ws_rule_execute, rule_id="maison__defaut")
         await home.api(api.ws_import_config, data={"rules": {}}, error="invalid_data")
         await home.set(SALON, "off")
         assert home.sent() == [f"light.turn_on {SALON}"]
@@ -641,7 +641,7 @@ class TestBaseline:
         assert home.sent() == ([] if test_mode else [f"light.turn_off {SALON}"])
         assert "test_mode" not in home.storage._data["projects"]["maison"]
         # Recorded: the next restart is an ordinary one
-        assert home.storage._data[HANDLED_RULES_KEY] == {SALON: "soir"}
+        assert home.storage._data[HANDLED_RULES_KEY] == {SALON: "maison__soir"}
         await home.set("input.soir", "off")
         assert home.sent() == [f"light.turn_on {SALON}"]
 
@@ -658,8 +658,8 @@ class TestBaseline:
     @pytest.mark.asyncio
     async def test_invalid_stored_actions_disable_the_rule(self, home) -> None:
         await home.rule("Defaut", actions=ON)
-        raw = home.storage._data["rules"]["defaut"]
+        raw = home.storage._data["rules"]["maison__defaut"]
         raw["actions"][0]["data"] = {"entity_id": CUISINE}
         home.storage._invalidate_cache()
-        rule = home.storage.rules["defaut"]
+        rule = home.storage.rules["maison__defaut"]
         assert rule.enabled is False and rule.actions == []

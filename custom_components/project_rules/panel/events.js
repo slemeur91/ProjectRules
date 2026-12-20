@@ -52,6 +52,11 @@ export const EventsMixin = (Base) => class extends Base {
   /* ---------- Keyboard (window-level) ---------- */
   _handleKeyDown(e) {
     if (e.key !== "Escape") return;
+    if (this._transfer) {
+      e.stopPropagation();
+      this._closeTransfer();
+      return;
+    }
     if (this._confirmCallback) {
       e.stopPropagation();
       this._hideConfirm();
@@ -262,6 +267,10 @@ export const EventsMixin = (Base) => class extends Base {
         break;
       }
       case "confirm-export": this._onBackupExport(); break;
+      case "transfer-ok": this._onTransferOk(); break;
+      case "transfer-cancel":
+        if (e.target === actionEl) this._closeTransfer();
+        break;
       case "confirm-cancel":
         if (e.target === actionEl) this._hideConfirm();
         break;
@@ -311,6 +320,14 @@ export const EventsMixin = (Base) => class extends Base {
     }
     if (el.matches('[data-action="action-field"]')) {
       this._onActionField(el);
+      return;
+    }
+    if (el.matches('[data-action="transfer-tick"]')) {
+      this._onTransferTick(el);
+      return;
+    }
+    if (el.matches('[data-action="channel-enabled"]')) {
+      this._onChannelEnabled(el.dataset.id, el.checked);
       return;
     }
     if (el.matches('[data-action="project-enabled"]')) {

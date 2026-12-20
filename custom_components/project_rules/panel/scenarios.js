@@ -253,7 +253,7 @@ export const ScenariosMixin = (Base) => class extends Base {
     const list = [...channels, ...chosen.filter(id => !known.has(id)).map(id => ({ id, name: id, missing: true }))];
     if (!list.length) return html + `<div class="settings-hint">${this._esc(this._t("rule_notify_no_channel"))}</div>`;
     html += `<div class="notify-block" data-proj-notify-block="${this._esc(project.id)}">
-      <div class="multi-select">${list.map(c => `<button class="ms-item${chosen.includes(c.id) ? " selected" : ""}${c.missing ? " chip-error" : ""}" data-action="proj-notify-channel" data-channel="${this._esc(c.id)}">${this._esc(c.name)}</button>`).join("")}</div>
+      <div class="multi-select">${list.map(c => `<button class="ms-item${chosen.includes(c.id) ? " selected" : ""}${c.missing ? " chip-error" : ""}" data-action="proj-notify-channel" data-channel="${this._esc(c.id)}">${this._esc(this._channelLabel(c))}</button>`).join("")}</div>
       <div class="form-group"><label>${this._t("rule_notify_title")}</label><input type="text" maxlength="1000" data-proj-notify="title" value="${this._esc(n.title || "")}" placeholder="{project}"></div>
       <div class="form-group"><label>${this._t("rule_notify_message")}</label><textarea rows="2" maxlength="1000" data-proj-notify="message">${this._esc(n.message || "")}</textarea></div>
       <div class="rule-editor-actions"><button class="btn btn-primary" data-action="proj-notify-save">${this._esc(this._t("save"))}</button></div>

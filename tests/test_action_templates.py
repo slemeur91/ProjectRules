@@ -40,7 +40,7 @@ class TestTemplates:
         await _winning(home)
         assert home.calls == [("climate.set_temperature", {"temperature": 19.5, "entity_id": BUREAU})]
         # Stored and logged as rendered
-        assert home.storage.rules["confort"].actions[0].data == {
+        assert home.storage.rules["maison__confort"].actions[0].data == {
             "temperature": "{{ states('input_number.consigne') }}"}
         assert home.logged("command_sent") == ["climate.set_temperature (temperature: 19.5)"]
 
@@ -76,7 +76,7 @@ class TestTemplates:
         await home.cycle()
         await home.cycle()
         assert home.sent() == []
-        assert home.storage._data[HANDLED_RULES_KEY] == {BUREAU: "confort"}
+        assert home.storage._data[HANDLED_RULES_KEY] == {BUREAU: "maison__confort"}
         await _setpoint(home, "20")
         assert home.calls == [("climate.set_temperature", {"temperature": 20, "entity_id": BUREAU})]
 

@@ -45,8 +45,8 @@ async def test_entries_know_their_project(hass, entry) -> None:
                    no_action=True, hold_ids=["light.salon"])
     await coordinator.async_refresh()
     res = await call_api(hass, entry, api.ws_scenario_add, project_id="jardin", name="Absence")
-    await call_api(hass, entry, api.ws_scenario_update, scenario_id="absence", activate=True)
-    assert res["projects"]["jardin"]["active_scenario_id"] != "absence"
+    await call_api(hass, entry, api.ws_scenario_update, scenario_id="jardin__absence", activate=True)
+    assert res["projects"]["jardin"]["active_scenario_id"] != "jardin__absence"
     coordinator._log("status", None, "common")
 
     async def types(**msg) -> list[str]:
@@ -71,7 +71,7 @@ async def test_older_entries_get_their_project_when_loaded(hass, entry) -> None:
     log = entry.runtime_data.coordinator.log_storage
     await log.async_clear()
     for target_id, data in (
-        ("light.gone", {"rule_id": "pause"}), ("light.salon", {}), (None, {}),
+        ("light.gone", {"rule_id": "maison__pause"}), ("light.salon", {}), (None, {}),
     ):
         log.add_entry("status", target_id, "old", data)
         del log._entries[-1]["project_id"], log._entries[-1]["project_name"]

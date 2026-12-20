@@ -22,6 +22,8 @@ export class PanelCore extends HTMLElement {
     this._editingScenario = null;
     this._confirmCallback = null;
     this._confirmMessage = "";
+    // Export or import window (see settings.js)
+    this._transfer = null;
     this._toastTimer = null;
     this._dragRuleId = null;
     this._dragOverId = null;
@@ -252,7 +254,7 @@ export class PanelCore extends HTMLElement {
       // rebuilt, closing the list: only the live parts change, the full
       // render waits until the focus leaves the field.
       const inUse = this._fieldInUse();
-      if (inUse || this._expandedRule || this._addingRule || this._confirmCallback || this._projectForm
+      if (inUse || this._expandedRule || this._addingRule || this._confirmCallback || this._transfer || this._projectForm
         || this._addingScenario || this._editingScenario) {
         this._config.live_targets = result.live_targets;
         this._config.active_rules = result.active_rules;
@@ -516,6 +518,7 @@ export class PanelCore extends HTMLElement {
       this._updateRegion(shell, "tabs", this._renderTabsContent());
       this._updateRegion(shell, "content", this._renderContent());
       this._updateRegion(shell, "confirm", this._renderConfirmDialog());
+      this._refreshTransfer();
     }
     this._applySettingsDraft();
     this._settingsDomStale = false;
@@ -568,6 +571,7 @@ export class PanelCore extends HTMLElement {
     html += `<div class="tab-bar" data-region="tabs" role="navigation" aria-label="${this._t("nav_label")}">${this._renderTabsContent()}</div>`;
     html += `<div class="tab-content" data-region="content" role="main">${this._renderContent()}</div>`;
     html += `<div data-region="confirm">${this._renderConfirmDialog()}</div>`;
+    html += `<div data-region="transfer">${this._renderTransfer()}</div>`;
     html += '</div>';
     html += `<div class="toast" role="status"><span class="toast-msg"></span><span class="toast-progress"></span></div>`;
 

@@ -26,6 +26,9 @@ STORAGE_VERSION: Final = 1
 SAFETY_LATCH_KEY: Final = "safety_latched"
 # Same: last winning rule handled for each target (target id -> rule id)
 HANDLED_RULES_KEY: Final = "handled_rules"
+# Same: projects just imported, whose next winners are only recorded (nothing
+# is sent nor notified), also after a restart
+BASELINE_PROJECTS_KEY: Final = "baseline_projects"
 # Same: scenario last chosen by the automatic selection of each project
 # (project id -> scenario id). A scenario chosen by hand stays until the
 # selection chooses another one, also after a restart.
@@ -45,6 +48,9 @@ NOTIFY_DELAY_MAX: Final = 1440
 # [scenario id, timestamp]), for the status tab. Wall clock.
 RULE_SINCE_KEY: Final = "rule_since"
 SCENARIO_SINCE_KEY: Final = "scenario_since"
+# Same: scenario ids saved before they held their project (former id -> id):
+# an automation may still use them (see ids.py)
+FORMER_SCENARIOS_KEY: Final = "former_scenario_ids"
 # Same: targets paused after a manual change (target id -> pause, see
 # CommandExecutor)
 PAUSED_TARGETS_KEY: Final = "paused_targets"

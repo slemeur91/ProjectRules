@@ -113,7 +113,7 @@ async def test_select_follows_the_panel_at_once(hass, entry) -> None:
         )
         assert hass.states.get(select).attributes["options"] == ["Par défaut", "Absence"]
         default = res["projects"]["eclairage"]["active_scenario_id"]
-        await _call(hass, entry, api.ws_scenario_update, scenario_id="absence", activate=True)
+        await _call(hass, entry, api.ws_scenario_update, scenario_id="eclairage__absence", activate=True)
         assert hass.states.get(select).state == "Absence"
         await _call(hass, entry, api.ws_scenario_delete, scenario_id=default)
         assert hass.states.get(select).attributes["options"] == ["Absence"]

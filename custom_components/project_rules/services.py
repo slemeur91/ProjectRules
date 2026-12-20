@@ -14,6 +14,7 @@ from homeassistant.core import ServiceCall
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from .const import DOMAIN
+from .ids import former_id
 from .models import same_name
 
 # Max import file size (1 MB)
@@ -178,9 +179,12 @@ def _find_scenario(storage: RulesStorage, scenario: str, project: str | None) ->
                 translation_placeholders=placeholders,
             )
         scenarios = storage.scenarios_of(project_id)
-    matches = [scenario] if scenario in scenarios else [
-        sid for sid, s in scenarios.items() if same_name(s.name, scenario)
-    ]
+    # An automation may still hold an id saved before it had its project: the
+    # scenario it meant, even if another project has one of the same name since
+    meant = storage.former_scenario_ids.get(scenario)
+    matches = [sid for sid in (scenario, meant) if sid in scenarios][:1] or [
+        sid for sid, s in scenarios.items() if former_id(s.project_id, sid) == scenario
+    ] or [sid for sid, s in scenarios.items() if same_name(s.name, scenario)]
     if len(matches) != 1:
         key = "scenario_ambiguous" if matches else "scenario_not_found"
         raise ServiceValidationError(

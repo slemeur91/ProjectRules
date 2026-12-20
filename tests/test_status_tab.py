@@ -29,7 +29,7 @@ class TestSince:
     async def test_rule_since_changes_only_with_the_winner(self, home) -> None:  # noqa: F811
         await _confort(home)
         first = (await _config(home))["live_targets"][BUREAU]["since"]
-        assert first and home.storage._data[RULE_SINCE_KEY][BUREAU][0] == "confort"
+        assert first and home.storage._data[RULE_SINCE_KEY][BUREAU][0] == "maison__confort"
         # Same winner later: unchanged
         with _later(30):
             await home.cycle()
@@ -38,7 +38,7 @@ class TestSince:
         with _later(60):
             await home.set("input.soir", "off")
         live = (await _config(home))["live_targets"][BUREAU]
-        assert live["rule_id"] == "reduit"
+        assert live["rule_id"] == "maison__reduit"
         start = dt_util.parse_datetime(live["since"])
         assert start - dt_util.parse_datetime(first) >= timedelta(minutes=59)
 
@@ -55,12 +55,12 @@ class TestSince:
         # does not reset it
         home.coordinator._startup_time += 10**6
         await home.set("input.soir", "off")
-        assert home.storage._data[RULE_SINCE_KEY][BUREAU][0] == "confort"
+        assert home.storage._data[RULE_SINCE_KEY][BUREAU][0] == "maison__confort"
         home.coordinator._startup_time -= 10**6
         await home.set("input.soir", "on")
         assert (await _config(home))["live_targets"][BUREAU]["since"] == first
-        home.coordinator.rename_rule_references("confort", "confort_2")
-        assert home.storage._data[RULE_SINCE_KEY][BUREAU][0] == "confort_2"
+        home.coordinator.rename_rule_references("maison__confort", "maison__confort_2")
+        assert home.storage._data[RULE_SINCE_KEY][BUREAU][0] == "maison__confort_2"
 
     @pytest.mark.asyncio
     async def test_no_rule_no_since(self, home) -> None:  # noqa: F811

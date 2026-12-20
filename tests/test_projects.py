@@ -12,6 +12,7 @@ from homeassistant.exceptions import ServiceValidationError
 from custom_components.project_rules import api
 from custom_components.project_rules.const import HANDLED_RULES_KEY
 from custom_components.project_rules.engine import RuleEngine
+from custom_components.project_rules.ids import convert_ids
 from custom_components.project_rules.models import Condition, ConditionType, Project, Rule, Scenario
 from custom_components.project_rules.services import _find_scenario
 from custom_components.project_rules.storage import RulesStorage, TargetConflictError
@@ -213,7 +214,7 @@ class TestRuleApi:
                 "None", "target_taken",
             ]
             assert await asyncio.gather(add("light"), add("light")) == [None, None]
-        assert {"same", "same_2", "same_3"} <= set(two.rules)
+        assert {"light__same", "light__same_2"} <= set(two.rules)
         assert two.targets["light.new"] == "light"
 
     @pytest.mark.asyncio
@@ -221,8 +222,8 @@ class TestRuleApi:
         add = {"project_id": "heat", "name": "New"}
         assert (await _call(api.ws_rule_add, two, **add, scenario_ids=["day"]))[1] == "not_found"
         res, _, _ = await _call(api.ws_rule_add, two, **add)
-        assert res["rules"]["new"]["scenario_ids"] == ["heat_away"]
-        assert two.rule_order("heat") == ["h1", "new"]
+        assert res["rules"]["heat__new"]["scenario_ids"] == ["heat_away"]
+        assert two.rule_order("heat") == ["h1", "heat__new"]
 
     @pytest.mark.asyncio
     async def test_order_is_per_project(self, two) -> None:
@@ -253,7 +254,7 @@ class TestScenarioApi:
         res = await _call(api.ws_scenario_add, two, project_id="light", name="absence")
         assert res[1] == "name_taken"
         res, _, _ = await _call(api.ws_scenario_add, two, project_id="heat", name="Jour")
-        assert res["scenarios"]["jour"]["project_id"] == "heat"
+        assert res["scenarios"]["heat__jour"]["project_id"] == "heat"
 
     @pytest.mark.asyncio
     async def test_new_scenario_only_joins_the_rules_of_its_project(self, two) -> None:
@@ -291,6 +292,7 @@ class TestSetScenarioService:
 class TestImport:
     @pytest.mark.asyncio
     async def test_round_trip(self, two) -> None:
+        convert_ids(two._data)
         two._complete_rule_scenarios()
         two._invalidate_cache()
         exported = two.get_export_data()
@@ -380,13 +382,13 @@ class TestOlderData:
     @staticmethod
     def _check(storage: RulesStorage) -> None:
         rules = storage.rules
-        assert [a.to_dict() for a in rules["l1"].actions] == [
+        assert [a.to_dict() for a in rules["light__l1"].actions] == [
             {"service": "light.turn_on", "entity_ids": ["light.a"], "data": {"brightness_pct": 5}},
             {"service": "light.turn_off", "entity_ids": ["light.a"], "data": {}},
         ]
-        assert rules["l2"].target_ids == ["light.a", "light.b"]
-        assert rules["l3"].target_ids == []
-        assert rules["h1"].target_ids == rules["h1"].hold_ids == ["climate.a"]
+        assert rules["light__l2"].target_ids == ["light.a", "light.b"]
+        assert rules["light__l3"].target_ids == []
+        assert rules["heat__h1"].target_ids == rules["heat__h1"].hold_ids == ["climate.a"]
         assert all(rule.enabled for rule in rules.values())
 
     @pytest.mark.asyncio
@@ -402,11 +404,11 @@ class TestOlderData:
 
         # The first winners send nothing, only once
         assert HANDLED_RULES_KEY not in two._data
-        two._data[HANDLED_RULES_KEY] = {"light.a": "l1"}
+        two._data[HANDLED_RULES_KEY] = {"light.a": "light__l1"}
         mock_store.async_load.return_value = copy.deepcopy(two._data)
         await two.async_load()
-        assert two._data[HANDLED_RULES_KEY] == {"light.a": "l1"}
-        assert two.rules["l2"].target_ids == ["light.a", "light.b"]
+        assert two._data[HANDLED_RULES_KEY] == {"light.a": "light__l1"}
+        assert two.rules["light__l2"].target_ids == ["light.a", "light.b"]
 
     @pytest.mark.asyncio
     async def test_older_export_is_converted(self, two) -> None:

@@ -419,8 +419,10 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
             since = storage._data[NOTIFY_SINCE_KEY] = {}
         now = _wall_now()
         # Configuration just imported or store without this state: record only
-        if isinstance(stored, list) and not self.executor.in_baseline:
+        if isinstance(stored, list) and not self.executor.in_baseline(None):
             for rule_id in sorted(acting - previous):
+                if self.executor.in_baseline(storage.rules[rule_id].project_id):
+                    continue
                 since[rule_id] = [now, 0]
                 self._notify_rule(
                     storage.rules[rule_id], True, active_rules.get(rule_id, []),
@@ -649,7 +651,7 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
                 self.hass, "scenario_changed", project=project, scenario=name(current)
             ))
             notify = storage.projects[project_id].notify
-            if notify and not self.executor.in_baseline:
+            if notify and not self.executor.in_baseline(project_id):
                 self.notifier.send(
                     notify["channels"],
                     notify["title"] or default_text(self, "notify_title"),

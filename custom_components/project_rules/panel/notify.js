@@ -34,6 +34,11 @@ export const NotifyMixin = (Base) => class extends Base {
     return [...channels, ...(n.channels || []).filter(id => !known.has(id)).map(id => ({ id, name: id, missing: true }))];
   }
 
+  // Name of a channel in a choice: one that sends nothing now is marked
+  _channelLabel(c) {
+    return c.name + (c.enabled === false ? ` (${this._t("notify_channel_disabled")})` : "");
+  }
+
   _renderRuleNotify(rule) {
     return `<div class="rule-conditions-label"><span>${this._lucideIcon("bell", 14)} ${this._t("rule_notify")}${this._hintToggle(rule.id, "rule_notify_hint")}</span></div>
       ${this._hintPanel(rule.id, "rule_notify_hint")}
@@ -80,7 +85,7 @@ export const NotifyMixin = (Base) => class extends Base {
     const textarea = (key, label) => `<div class="form-group"><label>${this._t(label)}</label><textarea rows="2" maxlength="1000" data-action="notify-text" ${at} data-key="${key}" aria-label="${this._esc(this._t(label))}">${this._esc(n[key] || "")}</textarea></div>`;
     html += `<div class="notify-block">
       <div><div class="notify-label">${this._esc(this._t("rule_notify_channels"))}</div>
-        <div class="multi-select">${this._notifyChannels(n).map(c => `<button class="ms-item${chosen.includes(c.id) ? " selected" : ""}${c.missing ? " chip-error" : ""}" aria-pressed="${chosen.includes(c.id)}" data-action="notify-channel" ${at} data-channel="${this._esc(c.id)}">${this._esc(c.name)}</button>`).join("")}</div>
+        <div class="multi-select">${this._notifyChannels(n).map(c => `<button class="ms-item${chosen.includes(c.id) ? " selected" : ""}${c.missing ? " chip-error" : ""}" aria-pressed="${chosen.includes(c.id)}" data-action="notify-channel" ${at} data-channel="${this._esc(c.id)}">${this._esc(this._channelLabel(c))}</button>`).join("")}</div>
         ${error(!chosen.length, "rule_notify_need_channel")}</div>
       <div><div class="notify-label">${this._esc(this._t("rule_notify_when"))}</div>
         <div class="notify-moments">${moment("on_start", start, delay)}${delayHint}${moment("on_end", end, endNow)}

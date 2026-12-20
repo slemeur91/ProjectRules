@@ -16,22 +16,28 @@ from .const import (
     DEFAULT_PAUSE_MINUTES,
     DEFAULT_PAUSE_MODE,
     DEFAULT_VERIFY_DELAY,
+    FORMER_SCENARIOS_KEY,
     HANDLED_RULES_KEY,
     LEGACY_LOG_STORAGE_KEY,
     LEGACY_STORAGE_KEY,
     LOG_RETENTION_DAYS,
     LOG_STORAGE_KEY,
+    NOTIFIED_RULES_KEY,
+    NOTIFY_SINCE_KEY,
     PAUSE_MINUTES_MAX,
     PAUSE_MINUTES_MIN,
     PAUSE_MODES,
+    RULE_SINCE_KEY,
     SAFETY_LATCH_KEY,
     SCENARIO_CHOICE_KEY,
+    SCENARIO_SINCE_KEY,
     STORAGE_KEY,
     STORAGE_VERSION,
     VERIFY_DELAY_MAX,
     VERIFY_DELAY_MIN,
     pause_mode,
 )
+from .ids import convert_ids, keep_former_scenarios
 from .models import (
     Condition,
     Project,
@@ -46,6 +52,7 @@ from .models import (
     parse_channels,
     same_name,
 )
+from .transfer import channel_stub, merge_channels, replace_channels, used_channels
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -146,6 +153,26 @@ def _coerce_setting(key: str, value: Any) -> Any:
         return _INVALID
 
 
+def _coerce_settings(data: dict[str, Any]) -> None:
+    """Imported global settings in their proper type (in place).
+
+    Within the bounds of the settings form; unusable values are dropped: the
+    local value is then kept, as for a missing key.
+    """
+    for gkey in GLOBAL_SETTING_KEYS:
+        if gkey not in data:
+            continue
+        coerced = _coerce_setting(gkey, data[gkey])
+        if coerced is _INVALID:
+            _LOGGER.warning(
+                "Import: invalid value %r for setting '%s', keeping the current one",
+                data[gkey], gkey,
+            )
+            data.pop(gkey)
+        else:
+            data[gkey] = coerced
+
+
 # Settings where None is a meaningful value ("no sensor configured").
 NULLABLE_SETTING_KEYS = frozenset({"outdoor_temp_sensor", "weather_entity", "workday_sensor"})
 
@@ -154,6 +181,59 @@ NULLABLE_SETTING_KEYS = frozenset({"outdoor_temp_sensor", "weather_entity", "wor
 _CONFIG_TOP_KEYS = frozenset({
     *_REQUIRED_DICT_KEYS, *GLOBAL_SETTING_KEYS,
 })
+
+
+def _normalize_entries(data: dict[str, Any]) -> None:
+    """Rules and scenarios of an imported file in their normalised form (in place).
+
+    Corrupt entries are skipped and the others keyed by their own id, so bad
+    types cannot crash the update cycle later.
+    """
+    _validators: dict[str, type] = {
+        "rules": Rule,
+        "scenarios": Scenario,
+    }
+    for section, model_cls in _validators.items():
+        valid: dict[str, Any] = {}
+        for k, v in data.get(section, {}).items():
+            try:
+                entry = model_cls.from_dict(v)
+                key = entry.id
+                if not isinstance(key, str) or not key:
+                    raise ValueError("missing id")
+                normalised = entry.to_dict()
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning(
+                    "Skipping invalid %s entry '%s' during import: %s",
+                    section, k, err,
+                )
+                continue
+            if key != k:
+                _LOGGER.warning(
+                    "Import: %s entry '%s' stored under its id '%s'", section, k, key
+                )
+            if key in valid:
+                _LOGGER.warning("Import: duplicate %s id '%s', keeping the last", section, key)
+            valid[key] = normalised
+        data[section] = valid
+
+
+def has_general_settings(data: dict[str, Any]) -> bool:
+    """Whether a file holds the general configuration (a project file has channels only)."""
+    return any(key in data for key in GLOBAL_SETTING_KEYS if key != "notification_channels")
+
+
+def _only_projects(data: dict[str, Any], project_ids: set[str]) -> dict[str, Any]:
+    """Imported configuration limited to some projects (a problem in another is ignored)."""
+    result = dict(data)
+    for section, field in (("projects", "id"), ("rules", "project_id"), ("scenarios", "project_id")):
+        entries = data.get(section)
+        if isinstance(entries, dict):
+            result[section] = {
+                key: entry for key, entry in entries.items()
+                if isinstance(entry, dict) and entry.get(field) in project_ids
+            }
+    return result
 
 
 def _has_invalid_condition(rule_data: dict[str, Any]) -> bool:
@@ -335,7 +415,12 @@ class RulesStorage:
             self._data = data
             self._convert_older_data()
             # Both run: no short-circuit
-            changed = [self._complete_rule_scenarios(), _normalize_stored_data(self._data)]
+            changed = [
+                # First: everything below may read the ids
+                convert_ids(self._data),
+                self._complete_rule_scenarios(),
+                _normalize_stored_data(self._data),
+            ]
             if any(changed):
                 self._schedule_save()
         self._invalidate_cache()
@@ -412,6 +497,12 @@ class RulesStorage:
         if self._cache_rules is None:
             self._cache_rules = self._load_section("rules", Rule)
         return self._cache_rules
+
+    @property
+    def former_scenario_ids(self) -> dict[str, str]:
+        """Scenario ids saved before they held their project -> current id."""
+        stored = self._data.get(FORMER_SCENARIOS_KEY)
+        return stored if isinstance(stored, dict) else {}
 
     @property
     def scenarios(self) -> dict[str, Scenario]:
@@ -818,8 +909,14 @@ class RulesStorage:
         """Get raw data (deep copy to prevent race conditions)."""
         return copy.deepcopy(self._data)
 
-    def get_export_data(self) -> dict[str, Any]:
-        """Complete configuration for a backup.
+    def get_export_data(
+        self, project_ids: list[str] | None = None, *, general: bool = True
+    ) -> dict[str, Any]:
+        """Configuration for a backup: complete, or some projects only.
+
+        project_ids: projects to export (None: all; KeyError when unknown).
+        Without the general configuration, the channels used by the projects
+        only have a name and a type.
 
         Unlike the raw store, every global setting is written with its
         effective value (defaults included) and every entry in its full
@@ -828,24 +925,36 @@ class RulesStorage:
 
         Runtime state (safety latches, handled rules) is not exported.
         """
+        chosen = set(self.projects if project_ids is None else project_ids)
+        for project_id in chosen - set(self.projects):
+            raise KeyError(project_id)
         data: dict[str, Any] = {}
-        for key in GLOBAL_SETTING_KEYS:
-            data[key] = getattr(self, key)
-        sections = {
-            "projects": self.projects,
-            "rules": self.rules,
-            "scenarios": self.scenarios,
+        if general:
+            for key in GLOBAL_SETTING_KEYS:
+                data[key] = getattr(self, key)
+        if project_ids is not None and not chosen:
+            # No section: importing this file never removes the projects
+            return data
+        data["projects"] = {
+            key: {**project.to_dict(), "active_scenario_id": self.active_scenario_of(key)}
+            for key, project in self.projects.items() if key in chosen
         }
-        for section, entries in sections.items():
-            data[section] = {key: entry.to_dict() for key, entry in entries.items()}
-        for project_id, project_data in data["projects"].items():
-            project_data["active_scenario_id"] = self.active_scenario_of(project_id)
+        for section, entries in (("rules", self.rules), ("scenarios", self.scenarios)):
+            data[section] = {
+                key: entry.to_dict() for key, entry in entries.items()
+                if entry.project_id in chosen
+            }
+        if not general:
+            used = used_channels(data["rules"].values(), data["projects"].values())
+            data["notification_channels"] = [
+                channel_stub(c) for c in self.notification_channels if c["id"] in used
+            ]
         return data
 
-    async def async_import_data(  # noqa: C901
+    async def async_import_data(
         self, data: dict[str, Any], on_replaced: Callable[[], None] | None = None
     ) -> None:
-        """Import data from dict with validation.
+        """Replace the whole configuration by the one of a file.
 
         Raises ValueError (TargetConflictError when two projects claim the
         same target) and leaves the current configuration untouched.
@@ -853,18 +962,165 @@ class RulesStorage:
         on_replaced is called as soon as the configuration is replaced,
         before any await: no evaluation can run in between.
         """
+        # Refuse files that are not a Project Rules export (with projects): any YAML
+        # mapping (e.g. secrets.yaml) or a file without projects would
+        # silently replace the whole configuration with empty sections.
+        if isinstance(data, dict) and "projects" not in data:
+            raise ValueError("Import data is not a Project Rules configuration (no 'projects' found)")
+        data = self._parse_import(data)
+        if not has_general_settings(data):
+            # File of some projects: its channels only have a name and a type
+            self._import_channels(data, data, update=False)
+
+        # Preserve global settings not present in import data
+        for gkey in GLOBAL_SETTING_KEYS:
+            if gkey in NULLABLE_SETTING_KEYS and gkey in data:
+                continue  # explicit value (including None) wins
+            if data.get(gkey) is not None:
+                continue
+            # Only carry over settings that actually exist locally; copying
+            # an absent key would store None and override the getter default
+            # (e.g. enabled=None silently disabled all automation).
+            if self._data.get(gkey) is not None:
+                data[gkey] = self._data[gkey]
+            else:
+                data.pop(gkey, None)
+
+        # Safety latches stay those of this installation. The handled rules
+        # do not: see CommandExecutor.reset()
+        if SAFETY_LATCH_KEY in self._data:
+            data[SAFETY_LATCH_KEY] = self._data[SAFETY_LATCH_KEY]
+        # So do the former ids its automations use
+        keep_former_scenarios(data, self._data.get(FORMER_SCENARIOS_KEY))
+
+        self._data = data
+        self._complete_rule_scenarios()
+        self._invalidate_cache()
+        if on_replaced is not None:
+            on_replaced()
+        await self.async_save()
+
+    async def async_import_selection(
+        self,
+        data: dict[str, Any],
+        project_ids: list[str],
+        *,
+        general: bool,
+        on_replaced: Callable[[set[str], set[str]], None] | None = None,
+    ) -> None:
+        """Add or replace some projects of a file, the others stay untouched.
+
+        general: take the global settings and the channels too. Errors as
+        async_import_data, also for a target or a name of another project.
+        on_replaced receives the projects and their targets, before and after.
+        """
+        if not isinstance(data, dict):
+            raise ValueError("Import data must be a dictionary")
+        chosen = set(project_ids)
+        general = general and has_general_settings(data)
+        if not chosen and not general:
+            raise ValueError("Nothing to import")
+        data = self._parse_import(_only_projects(data, chosen))
+        missing = chosen - set(data["projects"])
+        if missing:
+            raise ValueError(f"Project '{min(missing)}' is not in the file")
+        self._check_other_projects(data, chosen)
+
+        merged = self._without_projects(chosen)
+        for key in GLOBAL_SETTING_KEYS if general else ():
+            if key != "notification_channels" and key in data and (
+                data[key] is not None or key in NULLABLE_SETTING_KEYS
+            ):
+                merged[key] = data[key]
+        self._import_channels(data, merged, update=general)
+        # A replaced project keeps its place in the list
+        merged["projects"] = {**self._data.get("projects", {}), **data["projects"]}
+        for section in ("rules", "scenarios"):
+            merged[section].update(data[section])
+        # Former ids: those of the file, then those of this installation
+        local = merged.pop(FORMER_SCENARIOS_KEY, None)
+        keep_former_scenarios(merged, data.get(FORMER_SCENARIOS_KEY))
+        keep_former_scenarios(merged, local)
+
+        targets = {t for t, owner in self.targets.items() if owner in chosen}
+        self._data = merged
+        self._complete_rule_scenarios()
+        self._invalidate_cache()
+        targets |= {t for t, owner in self.targets.items() if owner in chosen}
+        if on_replaced is not None:
+            on_replaced(chosen, targets)
+        await self.async_save()
+
+    def _check_other_projects(self, data: dict[str, Any], chosen: set[str]) -> None:
+        """Refuse imported projects that clash with the projects that stay."""
+        others = {pid: project for pid, project in self.projects.items() if pid not in chosen}
+        for project_data in data["projects"].values():
+            if any(same_name(project_data["name"], other.name) for other in others.values()):
+                raise ValueError(f"Duplicate project name '{project_data['name']}'")
+        for rule_data in data["rules"].values():
+            for target_id in Rule.from_dict(rule_data).target_ids:
+                owner = others.get(self.targets.get(target_id, ""))
+                if owner is not None:
+                    name = data["projects"][rule_data["project_id"]]["name"]
+                    raise TargetConflictError(f"{target_id}: {owner.name} / {name}")
+        # Only with ids written by hand: they start with their project
+        for section in ("rules", "scenarios"):
+            for key in data[section]:
+                current = self._data.get(section, {}).get(key)
+                if isinstance(current, dict) and current.get("project_id") not in chosen:
+                    raise ValueError(f"The id '{key}' is used by another project")
+
+    def _without_projects(self, project_ids: set[str]) -> dict[str, Any]:
+        """Copy of the store without the rules, the scenarios and the state of projects.
+
+        The safety latches are kept, as for a complete import.
+        """
+        data = dict(self._data)
+        gone: set[str] = set()
+        for section in ("rules", "scenarios"):
+            entries = self._data.get(section, {})
+            removed = {
+                key for key, entry in entries.items()
+                if isinstance(entry, dict) and entry.get("project_id") in project_ids
+            }
+            gone |= removed if section == "rules" else set()
+            data[section] = {k: v for k, v in entries.items() if k not in removed}
+        targets = {t for t, owner in self.targets.items() if owner in project_ids}
+        for key, dropped in (
+            (NOTIFY_SINCE_KEY, gone), (RULE_SINCE_KEY, targets),
+            (SCENARIO_SINCE_KEY, project_ids), (SCENARIO_CHOICE_KEY, project_ids),
+        ):
+            if isinstance(data.get(key), dict):
+                data[key] = {k: v for k, v in data[key].items() if k not in dropped}
+        if isinstance(data.get(NOTIFIED_RULES_KEY), list):
+            data[NOTIFIED_RULES_KEY] = [r for r in data[NOTIFIED_RULES_KEY] if r not in gone]
+        return data
+
+    def _import_channels(
+        self, data: dict[str, Any], into: dict[str, Any], *, update: bool
+    ) -> None:
+        """Add the channels of an imported configuration to the local ones.
+
+        Without update, only those its projects use. Its rules and projects
+        then name the local channels.
+        """
+        rules, projects = data["rules"].values(), data["projects"].values()
+        imported = data.get("notification_channels") or []
+        if not update:
+            used = used_channels(rules, projects)
+            imported = [c for c in imported if c["id"] in used]
+        channels, ids = merge_channels(self.notification_channels, imported, update=update)
+        replace_channels(rules, projects, ids)
+        into["notification_channels"] = channels
+
+    def _parse_import(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Configuration of a file, checked and normalised (ValueError when refused)."""
         if not isinstance(data, dict):
             raise ValueError("Import data must be a dictionary")
 
         for key in _REQUIRED_DICT_KEYS:
             if key in data and not isinstance(data[key], dict):
                 raise ValueError(f"Import data key '{key}' must be a dictionary")
-
-        # Refuse files that are not a Project Rules export (with projects): any YAML
-        # mapping (e.g. secrets.yaml) or a file without projects would
-        # silently replace the whole configuration with empty sections.
-        if "projects" not in data:
-            raise ValueError("Import data is not a Project Rules configuration (no 'projects' found)")
 
         # Only configuration keys are taken from the file (deep copy to
         # prevent external mutation); unknown or internal keys are dropped.
@@ -888,80 +1144,13 @@ class RulesStorage:
                 except ValueError as err:
                     raise ValueError(f"Rule '{raw.get('name', key)}': {err}") from err
 
-        # Deserialize sub-elements (skip corrupt entries) and store the
-        # normalised form, keyed by the entry's own id, so bad types cannot
-        # crash the update cycle later.
-        _validators: dict[str, type] = {
-            "rules": Rule,
-            "scenarios": Scenario,
-        }
-        for section, model_cls in _validators.items():
-            valid: dict[str, Any] = {}
-            for k, v in data.get(section, {}).items():
-                try:
-                    entry = model_cls.from_dict(v)
-                    key = entry.id
-                    if not isinstance(key, str) or not key:
-                        raise ValueError("missing id")
-                    normalised = entry.to_dict()
-                except Exception as err:  # noqa: BLE001
-                    _LOGGER.warning(
-                        "Skipping invalid %s entry '%s' during import: %s",
-                        section, k, err,
-                    )
-                    continue
-                if key != k:
-                    _LOGGER.warning(
-                        "Import: %s entry '%s' stored under its id '%s'", section, k, key
-                    )
-                if key in valid:
-                    _LOGGER.warning("Import: duplicate %s id '%s', keeping the last", section, key)
-                valid[key] = normalised
-            data[section] = valid
-
+        _normalize_entries(data)
+        # File of a version whose ids did not hold the project
+        convert_ids(data)
         self._reconcile_import_references(data)
 
-        # Imported global settings in their proper type and within the bounds
-        # of the settings form; unusable values are dropped (the local value
-        # is then kept, as for a missing key).
-        for gkey in GLOBAL_SETTING_KEYS:
-            if gkey not in data:
-                continue
-            coerced = _coerce_setting(gkey, data[gkey])
-            if coerced is _INVALID:
-                _LOGGER.warning(
-                    "Import: invalid value %r for setting '%s', keeping the current one",
-                    data[gkey], gkey,
-                )
-                data.pop(gkey)
-            else:
-                data[gkey] = coerced
-
-        # Preserve global settings not present in import data
-        for gkey in GLOBAL_SETTING_KEYS:
-            if gkey in NULLABLE_SETTING_KEYS and gkey in data:
-                continue  # explicit value (including None) wins
-            if data.get(gkey) is not None:
-                continue
-            # Only carry over settings that actually exist locally; copying
-            # an absent key would store None and override the getter default
-            # (e.g. enabled=None silently disabled all automation).
-            if self._data.get(gkey) is not None:
-                data[gkey] = self._data[gkey]
-            else:
-                data.pop(gkey, None)
-
-        # Safety latches stay those of this installation. The handled rules
-        # do not: see CommandExecutor.reset()
-        if SAFETY_LATCH_KEY in self._data:
-            data[SAFETY_LATCH_KEY] = self._data[SAFETY_LATCH_KEY]
-
-        self._data = data
-        self._complete_rule_scenarios()
-        self._invalidate_cache()
-        if on_replaced is not None:
-            on_replaced()
-        await self.async_save()
+        _coerce_settings(data)
+        return data
 
     @staticmethod
     def _parse_import_projects(data: dict[str, Any]) -> None:

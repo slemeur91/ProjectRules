@@ -119,9 +119,9 @@ class TestDelay:
     async def test_switched_off_meanwhile(self, home, clock) -> None:  # noqa: F811
         await home.rule("Bloquer", conditions=_when("input_boolean.bloque"), actions=ON, notify=[BLOCKED])
         await home.set("input_boolean.bloque", "on")
-        await home.api(api.ws_rule_update, rule_id="bloquer", enabled=False)
+        await home.api(api.ws_rule_update, rule_id="maison__bloquer", enabled=False)
         await _later(home, clock, 20)
-        await home.api(api.ws_rule_update, rule_id="bloquer", enabled=True)
+        await home.api(api.ws_rule_update, rule_id="maison__bloquer", enabled=True)
         await _later(home, clock, 1)
         assert _messages(home) == []
 
@@ -129,8 +129,8 @@ class TestDelay:
     async def test_kept_after_a_restart_and_a_rename(self, home, clock) -> None:  # noqa: F811
         await home.rule("Bloquer", conditions=_when("input_boolean.bloque"), actions=ON, notify=[BLOCKED])
         await home.set("input_boolean.bloque", "on")
-        assert home.storage._data[NOTIFY_SINCE_KEY] == {"bloquer": [clock[0], 0]}
-        await home.api(api.ws_rule_update, rule_id="bloquer", name="Bloqué")
+        assert home.storage._data[NOTIFY_SINCE_KEY] == {"maison__bloquer": [clock[0], 0]}
+        await home.api(api.ws_rule_update, rule_id="maison__bloquer", name="Bloqué")
         [rule_id] = home.storage._data[NOTIFY_SINCE_KEY]
         assert home.storage.rules[rule_id].name == "Bloqué"
         await _later(home, clock, 16)

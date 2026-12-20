@@ -22,6 +22,7 @@ from .commands import (
     parse_entity_ids,
 )
 from .const import DOMAIN, NAME, SIGNAL_DATA_UPDATED
+from .ids import scoped_id
 from .models import (
     DEFAULT_PROJECT_ICON,
     MAX_CONDITION_GROUPS,
@@ -80,14 +81,16 @@ def _sanitize_id(name: str) -> str:
     return result or "unnamed"
 
 
-def _rule_id_for_name(rule_id: str, name: str, rules: dict[str, Any]) -> str:
+def _rule_id_for_name(
+    rule_id: str, name: str, project_id: str, rules: dict[str, Any]
+) -> str:
     """Id a rule should have for its name.
 
     The current id is kept when it already is the sanitized name, or that
     name plus a numeric uniqueness suffix; otherwise a unique id is derived
     from the name (ignoring the rule itself).
     """
-    desired = _sanitize_id(name)
+    desired = scoped_id(project_id, _sanitize_id(name))
     if rule_id == desired or re.fullmatch(re.escape(desired) + r"_\d+", rule_id):
         return rule_id
     others = {key: value for key, value in rules.items() if key != rule_id}
@@ -300,7 +303,7 @@ async def ws_project_add(
     project_id = _unique_id(_sanitize_id(name), storage.projects)
     scenario_name = i18n.text(hass, "scenario_default")
     scenario = Scenario(
-        id=_unique_id(_sanitize_id(f"{project_id} {scenario_name}"), storage.scenarios),
+        id=_unique_id(scoped_id(project_id, _sanitize_id(scenario_name)), storage.scenarios),
         name=scenario_name,
         project_id=project_id,
     )
@@ -341,7 +344,9 @@ async def ws_project_update(
         connection.send_error(msg["id"], "not_found", f"Unknown scenario '{default}' in this project")
         return
     notify = parse_project_notify(msg["notify"]) if "notify" in msg else existing.notify
-    unknown = _unknown_channels(storage, [notify] if notify else [])
+    # A channel removed from the settings may stay named by a saved project
+    saved = existing.notify["channels"] if existing.notify else []
+    unknown = [c for c in _unknown_channels(storage, [notify] if notify else []) if c not in saved]
     if unknown:
         connection.send_error(msg["id"], "unknown_channel", ", ".join(unknown))
         return
@@ -517,7 +522,7 @@ async def ws_rule_add(
         return
 
     rule = Rule(
-        id=_unique_id(_sanitize_id(name), storage.rules),
+        id=_unique_id(scoped_id(project_id, _sanitize_id(name)), storage.rules),
         name=name,
         project_id=project_id,
         enabled=msg.get("enabled", True),
@@ -606,7 +611,7 @@ async def ws_rule_update(
     name = msg.get("name", existing.name)
     new_id = rule_id
     if name != existing.name:
-        new_id = _rule_id_for_name(rule_id, name, storage.rules)
+        new_id = _rule_id_for_name(rule_id, name, existing.project_id, storage.rules)
     updated = Rule(
         id=new_id,
         name=name,
@@ -744,7 +749,7 @@ async def ws_rule_duplicate(
     # Leave room for a " 99" uniqueness suffix within the name limit
     base = base[: RULE_NAME_MAX - 3].rstrip()
     name = _copy_name(base, storage.rules_of(original.project_id))
-    new_id = _unique_id(_sanitize_id(name) or f"{rule_id}_copy", storage.rules)
+    new_id = _unique_id(scoped_id(original.project_id, _sanitize_id(name)), storage.rules)
     await storage.async_duplicate_rule(rule_id, new_id, name)
     await _async_prepare_ha_conditions(coordinator)
     coordinator.refresh_state_tracking()
@@ -869,7 +874,7 @@ async def ws_scenario_add(
         )
         return
     scenario = Scenario(
-        id=_unique_id(_sanitize_id(name), storage.scenarios),
+        id=_unique_id(scoped_id(project_id, _sanitize_id(name)), storage.scenarios),
         name=name,
         project_id=project_id,
         icon=msg.get("icon", "mdi:home"),
@@ -1035,8 +1040,13 @@ async def ws_export_config(
     storage: RulesStorage,
     coordinator: RulesCoordinator,
 ) -> None:
-    """Handle project_rules/export -- return raw config as JSON."""
-    connection.send_result(msg["id"], {"data": storage.get_export_data()})
+    """Handle project_rules/export: the whole configuration, or a part of it."""
+    try:
+        data = storage.get_export_data(msg.get("projects"), general=msg["general"])
+    except KeyError as err:
+        connection.send_error(msg["id"], "not_found", f"Project '{err.args[0]}' not found")
+        return
+    connection.send_result(msg["id"], {"data": data})
 
 
 _MAX_IMPORT_ENTRIES = 1000
@@ -1049,7 +1059,11 @@ async def ws_import_config(
     storage: RulesStorage,
     coordinator: RulesCoordinator,
 ) -> None:
-    """Handle project_rules/import -- replace config from JSON."""
+    """Handle project_rules/import.
+
+    With projects: only these are added or replaced (and the general
+    configuration, with general). Without: everything is replaced.
+    """
     data = msg["data"]
     # Guard against oversized payloads that would block the event loop in deepcopy.
     total_entries = sum(
@@ -1060,7 +1074,13 @@ async def ws_import_config(
         connection.send_error(msg["id"], "too_large", "Import payload exceeds entry limits")
         return
     try:
-        await storage.async_import_data(data, coordinator.executor.reset)
+        if "projects" in msg:
+            await storage.async_import_selection(
+                data, msg["projects"], general=msg["general"],
+                on_replaced=coordinator.executor.reset_projects,
+            )
+        else:
+            await storage.async_import_data(data, coordinator.executor.reset)
     except TargetConflictError as err:
         connection.send_error(msg["id"], "target_conflict", str(err))
         return
@@ -1322,13 +1342,18 @@ def async_setup_api(
         (
             f"{DOMAIN}/export",
             ws_export_config,
-            {},
+            {
+                vol.Optional("projects"): [str],
+                vol.Optional("general", default=True): bool,
+            },
         ),
         (
             f"{DOMAIN}/import",
             ws_import_config,
             {
                 vol.Required("data"): dict,
+                vol.Optional("projects"): [str],
+                vol.Optional("general", default=True): bool,
             },
         ),
     ]

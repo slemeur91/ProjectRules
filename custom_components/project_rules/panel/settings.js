@@ -285,29 +285,33 @@ export const SettingsMixin = (Base) => class extends Base {
   _onBackupExportClick() {
     if (this._settingsDirty()) {
       this._showConfirm(this._t("settings_export_unsaved_confirm"), async () => {
-        if (await this._saveSettingsDraft()) await this._onBackupExport();
+        if (await this._saveSettingsDraft()) this._openExportWindow();
       }, this._t("settings_save_and_export"));
-    } else this._onBackupExport();
+    } else this._openExportWindow();
   }
 
-  async _onBackupExport() {
+  // The whole configuration at once, or what was ticked in the window
+  async _onBackupExport(choice = {}) {
     try {
-      const result = await this._ws("project_rules/export", {});
+      const result = await this._ws("project_rules/export", choice);
       const json = JSON.stringify(result.data, null, 2);
       const blob = new Blob([json], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "project_rules_backup.json";
+      const only = choice.general === false && choice.projects.length === 1 ? choice.projects[0] : "backup";
+      a.download = `project_rules_${only}.json`;
       a.style.display = "none";
       // Firefox/Safari need the link in the document; revoking right away
       // can cancel the download before it starts.
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1000);
+      return true;
     } catch (e) {
       console.error(e);
       alert(this._t("settings_export_error") + this._colon() + e.message);
+      return false;
     }
   }
 
@@ -315,7 +319,7 @@ export const SettingsMixin = (Base) => class extends Base {
     const file = input.files && input.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = async () => {
+    reader.onload = () => {
       input.value = "";
       let data;
       try {
@@ -324,20 +328,137 @@ export const SettingsMixin = (Base) => class extends Base {
         alert(this._t("settings_import_error") + this._colon() + this._t("import_invalid_json"));
         return;
       }
-      if (!confirm(this._t("settings_import_confirm"))) return;
-      try {
-        const result = await this._ws("project_rules/import", { data });
-        // Everything shown now comes from the imported file
-        this._settingsDraft = null;
-        this._updateConfigFromResult(result);
-        this._showToast();
-        alert(this._t("settings_import_success"));
-      } catch (e) {
-        console.error(e);
-        this._showError(e);
-      }
+      this._openImportWindow(data);
     };
     reader.readAsText(file);
+  }
+
+  /* ---------- What to export or import ---------- */
+  // _transfer: { mode, general: ticked (null: not in the file), projects:
+  // [{ id, name, on, known }], data: imported file, busy }
+  _openExportWindow() {
+    this._openTransfer({
+      mode: "export", general: true,
+      projects: Object.values(this._config.projects || {}).map(p => ({ id: p.id, name: p.name, on: true })),
+    });
+  }
+
+  _openImportWindow(data) {
+    const isMap = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+    const known = this._config.projects || {};
+    const projects = isMap(data) && isMap(data.projects)
+      ? Object.values(data.projects).filter(p => isMap(p) && typeof p.id === "string" && p.id)
+        .map(p => ({ id: p.id, name: String(p.name || p.id), on: true, known: Object.hasOwn(known, p.id) })) : [];
+    // A file of some projects only holds their channels
+    const general = isMap(data) && Object.keys(this._config.settings || {}).some(k => k !== "notification_channels" && Object.hasOwn(data, k));
+    if (!projects.length && !general) {
+      this._showToast(this._t("import_not_a_backup"), true);
+      return;
+    }
+    this._openTransfer({ mode: "import", general: general || null, projects, data });
+  }
+
+  _openTransfer(transfer) {
+    this._transfer = transfer;
+    this._render();
+    setTimeout(() => this.shadowRoot.querySelector('.transfer-dialog [data-transfer="all"]')?.focus(), 0);
+  }
+
+  _closeTransfer() {
+    if (this._transfer?.busy) return;
+    this._transfer = null;
+    this._render();
+  }
+
+  _transferCount() {
+    const t = this._transfer;
+    const total = t.projects.length + (t.general === null ? 0 : 1);
+    return { total, on: t.projects.filter(p => p.on).length + (t.general ? 1 : 0) };
+  }
+
+  _renderTransfer() {
+    const t = this._transfer;
+    if (!t) return "";
+    const { total, on } = this._transferCount();
+    const label = this._t(t.mode === "export" ? "settings_export" : "settings_import");
+    const line = (key, text, checked, note = "", attrs = "") => `<label class="transfer-line${key === "all" ? " transfer-all" : ""}">
+      <input type="checkbox" data-action="transfer-tick" data-transfer="${key}" ${attrs}${checked ? " checked" : ""}${t.busy ? " disabled" : ""}>
+      <span class="transfer-name">${this._esc(text)}</span>${note ? `<span class="transfer-note">${this._esc(this._t(note))}</span>` : ""}</label>`;
+    const hints = t.mode === "export"
+      ? [t.general ? "" : "transfer_hint_export_channels"]
+      : [t.projects.some(p => p.on && p.known) ? "transfer_hint_replace" : "", "transfer_hint_untouched", t.general ? "transfer_hint_general" : "transfer_hint_channels"];
+    return `<div class="confirm-overlay" data-action="transfer-cancel">
+      <div class="confirm-dialog transfer-dialog" role="dialog" aria-modal="true" aria-label="${this._esc(label)}">
+        <h3>${this._esc(label)}</h3>
+        ${line("all", this._t("transfer_all"), on === total)}
+        <div class="transfer-list">
+          ${t.general === null ? "" : line("general", this._t("transfer_general"), t.general)}
+          ${t.projects.map((p, i) => line("project", p.name, p.on, t.mode === "import" ? (p.known ? "transfer_replaces" : "transfer_new") : "", `data-index="${i}"`)).join("")}
+        </div>
+        ${hints.filter(Boolean).map(key => `<div class="settings-hint">${this._esc(this._t(key))}</div>`).join("")}
+        <div class="actions">
+          <button class="btn btn-secondary" data-action="transfer-cancel"${t.busy ? " disabled" : ""}>${this._esc(this._t("cancel"))}</button>
+          <button class="btn btn-primary" data-action="transfer-ok"${!on || t.busy ? " disabled" : ""}>${this._esc(this._t(t.mode === "export" ? "transfer_export" : "transfer_import"))}</button>
+        </div>
+      </div></div>`;
+  }
+
+  // Only the window changes: what is behind keeps its state
+  _refreshTransfer(focus) {
+    const shell = this.shadowRoot.querySelector(".panel-container");
+    if (!shell) return;
+    const scrolled = shell.querySelector(".transfer-dialog")?.scrollTop || 0;
+    this._updateRegion(shell, "transfer", this._renderTransfer());
+    const dialog = shell.querySelector(".transfer-dialog");
+    if (dialog) dialog.scrollTop = scrolled;
+    const all = shell.querySelector('[data-transfer="all"]');
+    if (all) {
+      const { total, on } = this._transferCount();
+      all.indeterminate = on > 0 && on < total;
+    }
+    if (focus) shell.querySelector(focus)?.focus({ preventScroll: true });
+  }
+
+  _onTransferTick(el) {
+    const t = this._transfer;
+    if (!t) return;
+    const what = el.dataset.transfer;
+    if (what === "project") t.projects[parseInt(el.dataset.index, 10)].on = el.checked;
+    if (what === "general") t.general = el.checked;
+    if (what === "all") {
+      for (const p of t.projects) p.on = el.checked;
+      if (t.general !== null) t.general = el.checked;
+    }
+    this._refreshTransfer(`[data-transfer="${what}"]` + (what === "project" ? `[data-index="${el.dataset.index}"]` : ""));
+  }
+
+  async _onTransferOk() {
+    const t = this._transfer;
+    if (!t || t.busy || !this._transferCount().on) return;
+    const choice = { projects: t.projects.filter(p => p.on).map(p => p.id), general: !!t.general };
+    t.busy = true;
+    this._refreshTransfer();
+    let done;
+    try {
+      done = t.mode === "export" ? await this._onBackupExport(choice) : await this._importSelection(t.data, choice);
+    } finally { t.busy = false; }
+    // Refused: the window stays open to change the choice
+    if (done) this._closeTransfer(); else this._refreshTransfer();
+  }
+
+  async _importSelection(data, choice) {
+    try {
+      const result = await this._ws("project_rules/import", { data, ...choice });
+      // Everything shown now comes from the imported file
+      if (choice.general) { this._settingsDraft = null; this._channelForm = null; }
+      this._updateConfigFromResult(result);
+      this._showToast(this._t("settings_import_success"));
+      return true;
+    } catch (e) {
+      console.error(e);
+      this._showError(e);
+      return false;
+    }
   }
 
   /* ---------- Notification channels (saved at once) ---------- */
@@ -407,7 +528,22 @@ export const SettingsMixin = (Base) => class extends Base {
 
   // Entities of a "notify entity" channel (a former version saved only one)
   _channelTargets(c) {
-    return (c.targets || []).length ? c.targets : [c.target];
+    return (c.targets || []).length ? c.targets : [c.target].filter(Boolean);
+  }
+
+  // Imported without its recipient: it must be given before enabling it
+  _channelComplete(c) {
+    return !!c.target && (c.kind !== "tts" || !!(c.players || []).length);
+  }
+
+  async _onChannelEnabled(id, enabled) {
+    const list = (this._config.settings || {}).notification_channels || [];
+    // The box goes back to its former state when it is refused
+    if (!await this._saveChannels(list.map(c => (c.id === id ? { ...c, enabled } : c)))) { this._render(); return; }
+    // Its form is open: saving it must not undo the switch
+    if (this._channelForm?.id !== id) return;
+    this._syncChannelForm();
+    this._showChannelForm({ ...this._channelForm, enabled });
   }
 
   // Target shown in the list, with what Home Assistant no longer knows
@@ -427,10 +563,14 @@ export const SettingsMixin = (Base) => class extends Base {
     if (!channels.length && !f) body += `<div class="settings-hint">${this._esc(this._t("notify_channel_none"))}</div>`;
     for (const c of channels) {
       const uses = this._channelUses(c.id);
-      body += `<div class="channel-row">
-        <div class="channel-main"><strong>${this._esc(c.name)}</strong>
-          <div class="channel-target">${this._esc(this._t("notify_kind_" + c.kind))} · ${this._renderChannelSummary(c)}${uses ? " · " + this._esc(this._t("notify_channel_used").replace("{n}", uses)) : ""}</div></div>
-        ${f && f.id === c.id ? "" : this._renderChannelTest(c.id)}
+      const complete = this._channelComplete(c), todo = this._esc(this._t("notify_channel_to_complete"));
+      body += `<div class="channel-row${c.enabled === false ? " channel-off" : ""}">
+        <label class="toggle" title="${complete ? this._esc(this._t("notify_channel_enabled_hint")) : todo}">
+          <input type="checkbox" data-action="channel-enabled" data-id="${this._esc(c.id)}" aria-label="${this._esc(this._t("notify_channel_enabled_aria").replace("{name}", () => c.name))}"${c.enabled !== false ? " checked" : ""}${complete ? "" : " disabled"}>
+          <span class="toggle-slider"></span></label>
+        <div class="channel-main"><strong>${this._esc(c.name)}</strong>${complete ? "" : ` <span class="channel-todo">${todo}</span>`}
+          <div class="channel-target">${this._esc(this._t("notify_kind_" + c.kind))} · ${complete ? this._renderChannelSummary(c) : this._esc(this._t("notify_channel_no_target"))}${uses ? " · " + this._esc(this._t("notify_channel_used").replace("{n}", uses)) : ""}</div></div>
+        ${!complete || (f && f.id === c.id) ? "" : this._renderChannelTest(c.id)}
         <button class="btn-icon" data-action="channel-edit" data-id="${this._esc(c.id)}" title="${this._esc(this._t("edit"))}">${this._lucideIcon("pencil", 16)}</button>
         <button class="btn-icon" data-action="channel-delete" data-id="${this._esc(c.id)}" title="${this._esc(this._t("delete"))}">&#10005;</button>
       </div>`;
@@ -448,6 +588,7 @@ export const SettingsMixin = (Base) => class extends Base {
         <div class="form-group"><label>${this._esc(this._t(f.kind === "service" ? "notify_data" : "notify_data_extra"))}</label>
           <textarea class="ha-yaml" data-channel-field="data_yaml" rows="${Math.max(2, String(f.data_yaml || "").split("\n").length + 1)}" spellcheck="false" placeholder="${this._esc(DATA_EXAMPLES[f.kind] || "")}">${this._esc(f.data_yaml || "")}</textarea>
           <div class="settings-hint">${this._esc(this._t("notify_data_hint"))}</div></div>
+        <label class="checkbox-row"><input type="checkbox" data-channel-field="enabled"${f.enabled !== false ? " checked" : ""}> ${this._esc(this._t("notify_channel_enabled"))}</label>
         <div class="rule-editor-actions">
           <button class="btn btn-secondary" data-action="channel-cancel">${this._esc(this._t("cancel"))}</button>
           <button class="btn btn-primary" data-action="channel-save">${this._esc(this._t("save"))}</button>
@@ -464,7 +605,7 @@ export const SettingsMixin = (Base) => class extends Base {
   _syncChannelForm() {
     if (!this._channelForm || !this.shadowRoot || this._channelDomStale) return;
     this.shadowRoot.querySelectorAll("[data-channel-field]").forEach(el => {
-      this._channelForm[el.dataset.channelField] = el.value;
+      this._channelForm[el.dataset.channelField] = el.type === "checkbox" ? el.checked : el.value;
     });
   }
 
@@ -529,7 +670,7 @@ export const SettingsMixin = (Base) => class extends Base {
     if (!name || !target) { this._showToast(this._t("error_invalid_format"), true); return; }
     if (f.kind === "tts" && !(f.players || []).length) { this._showToast(this._t("notify_player_required"), true); return; }
     // The YAML text is parsed by the server
-    const channel = { id: f.id || ("ch_" + Date.now().toString(36)), name, kind: f.kind, target, data_yaml: f.data_yaml || "" };
+    const channel = { id: f.id || ("ch_" + Date.now().toString(36)), name, enabled: f.enabled !== false, kind: f.kind, target, data_yaml: f.data_yaml || "" };
     if (f.kind === "entity") channel.targets = f.targets;
     if (f.kind === "tts") channel.players = f.players;
     if (f.kind === "script") {

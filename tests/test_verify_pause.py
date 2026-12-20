@@ -171,8 +171,8 @@ class TestPause:
         await home.later(11)
         assert home.logged("manual_pause") == ["temperature = 21.0 (23)"]
         status = home.status()
-        assert status["status"] == "paused" and status["until"] and status["rule_id"] == "confort"
-        assert home.storage._data[PAUSED_TARGETS_KEY][BUREAU]["rule_id"] == "confort"
+        assert status["status"] == "paused" and status["until"] and status["rule_id"] == "maison__confort"
+        assert home.storage._data[PAUSED_TARGETS_KEY][BUREAU]["rule_id"] == "maison__confort"
         await home.cycle()
         assert home.sent() == []
         # Another rule wins: the pause ends, it is applied
@@ -279,7 +279,7 @@ class TestPause:
         await home.later(11)
         home.manual(19)
         await home.settle()
-        await home.api(api.ws_rule_execute, rule_id="confort")
+        await home.api(api.ws_rule_execute, rule_id="maison__confort")
         await home.settle()
         assert home.sent() == [f"climate.set_temperature {BUREAU}"]
         assert not home.coordinator.executor.is_paused(BUREAU)

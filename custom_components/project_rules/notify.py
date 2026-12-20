@@ -107,6 +107,8 @@ class Notifier:
             if channel is None:
                 self._log(None, title, message, log_data, error="unknown channel", channel_id=channel_id)
                 continue
+            if not channel.enabled:
+                continue  # on purpose: not an error
             self._coordinator.async_create_task(
                 self._async_send(channel, title, message, log_data), "rules_notify"
             )
@@ -126,9 +128,12 @@ class Notifier:
     async def async_test(self, channel_id: str) -> str | None:
         """Send a test message now: why it failed, None when it worked.
 
-        KeyError when the settings do not define the channel.
+        A disabled channel can be tested before it is enabled. KeyError when
+        the settings do not define the channel.
         """
         channel = self._channels()[channel_id]
+        if not channel.complete:
+            return "no recipient"
         message = render(default_text(self._coordinator, "notify_test"), {"channel": channel.name})
         return await self._async_send(channel, NAME, message, {})
 

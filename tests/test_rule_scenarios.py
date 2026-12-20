@@ -45,7 +45,7 @@ class TestMigration:
             "scenarios": {"everyday": {"id": "everyday", "project_id": "p", "name": "E"}, "cinema": {"id": "cinema", "project_id": "p", "name": "C"}},
             "projects": {"p": {"id": "p", "name": "P"}},
         })
-        assert storage.rules["r1"].scenario_ids == ["everyday", "cinema"]
+        assert storage.rules["p__r1"].scenario_ids == ["p__everyday", "p__cinema"]
 
 
 class TestScenarioSync:

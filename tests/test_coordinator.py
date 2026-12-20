@@ -133,15 +133,15 @@ async def test_latch_restored_and_follows_rule_rename(coordinator) -> None:
 @pytest.mark.asyncio
 async def test_export_import_keeps_rules_not_latches(coordinator) -> None:
     storage = coordinator.storage
-    await _add(coordinator, _rule("a", "switch.a"))
-    storage._data[SAFETY_LATCH_KEY] = {TARGET: "a"}
+    await _add(coordinator, _rule("p__a", "switch.a"))
+    storage._data[SAFETY_LATCH_KEY] = {TARGET: "p__a"}
     exported = storage.get_export_data()
     assert SAFETY_LATCH_KEY not in exported
     await storage.async_import_data({**exported, "covers": {}})
-    assert storage.rules["a"].target_ids == [TARGET]
+    assert storage.rules["p__a"].target_ids == [TARGET]
     assert "covers" not in storage._data
     assert storage.targets == {TARGET: "p"}
-    assert storage._data[SAFETY_LATCH_KEY] == {TARGET: "a"}
+    assert storage._data[SAFETY_LATCH_KEY] == {TARGET: "p__a"}
 
 
 def test_state_tracking_covers_settings_and_conditions(coordinator) -> None:

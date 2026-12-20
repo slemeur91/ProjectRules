@@ -69,7 +69,7 @@ class TestValueNotReady:
     async def test_edited_while_waiting(self, home) -> None:  # noqa: F811
         home.hass.states.async_set(SETPOINT, "unavailable")
         await home.rule("T", actions=_template())
-        await home.api(api.ws_rule_update, rule_id="t", actions=_heat(19))
+        await home.api(api.ws_rule_update, rule_id="maison__t", actions=_heat(19))
         await home.cycle()
         assert home.sent() == [SENT] and _temperature(home) == 19
 

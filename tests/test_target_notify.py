@@ -171,12 +171,12 @@ class TestGroup:
         hass.states.async_set("light.salon", "off", {"friendly_name": "Salon"})
         hass.states.async_set("cover.cuisine", "open", {"friendly_name": "Cuisine", "current_position": 40})
         notify = home.coordinator.notify_target
-        notify("confort", "change", "light.salon", {
+        notify("maison__confort", "change", "light.salon", {
             "state": hass.states.get("light.salon"), "wrong": [Check("state", "on")],
             "mode": "rule", "until": None,
         })
         await home.later(5)
-        notify("confort", "change", "cover.cuisine", {
+        notify("maison__confort", "change", "cover.cuisine", {
             "state": hass.states.get("cover.cuisine"), "wrong": [Check("@current_position", 100, 2)],
             "mode": "rule", "until": None,
         })
@@ -196,7 +196,7 @@ class TestGroup:
         start = home.clock
         for second, entity in ((0, "light.a"), (30, "light.b")):
             hass.states.async_set(entity, "off")
-            home.coordinator.notify_target("confort", "change", entity, {
+            home.coordinator.notify_target("maison__confort", "change", entity, {
                 "state": hass.states.get(entity), "wrong": [Check("state", "on")],
                 "mode": "duration", "until": start + second + 3600,
             })
@@ -206,7 +206,7 @@ class TestGroup:
     @pytest.mark.asyncio
     async def test_placeholders_of_the_other_moment_are_emptied(self, home) -> None:
         await _confort(home, {**ALL, "message_resume": "{targets}|{changes}|{until}|{reason}"})
-        home.coordinator.notify_target("confort", "resume", BUREAU, {"reason": "timeout"})
+        home.coordinator.notify_target("maison__confort", "resume", BUREAU, {"reason": "timeout"})
         await home.later(10)
         message = home.messages()[0]
         assert "{" not in message and message.startswith(home.coordinator.notifier.entity_names([BUREAU]) + "||")
@@ -218,7 +218,7 @@ class TestGroup:
         for second in range(0, 70, 8):
             entity = f"light.l{second}"
             hass.states.async_set(entity, "off")
-            home.coordinator.notify_target("confort", "change", entity, {
+            home.coordinator.notify_target("maison__confort", "change", entity, {
                 "state": hass.states.get(entity), "wrong": [Check("state", "on")],
                 "mode": "rule", "until": None,
             })
@@ -233,5 +233,5 @@ class TestGroup:
         await _confort(home)
         home.manual(19)
         await home.settle()
-        home.coordinator.rename_rule_references("confort", "confort_2")
-        assert ("confort_2", "change") in home.coordinator.target_notices._groups
+        home.coordinator.rename_rule_references("maison__confort", "maison__confort_2")
+        assert ("maison__confort_2", "change") in home.coordinator.target_notices._groups

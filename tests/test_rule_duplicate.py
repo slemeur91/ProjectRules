@@ -85,9 +85,9 @@ class TestApi:
         msg = {"id": 1, "rule_id": "r", "name": "Fermer la Nuit - copie"}
         await ws_rule_duplicate(_make_hass(), conn, msg, storage, _make_coordinator())
         storage.async_duplicate_rule.assert_awaited_once_with(
-            "r", "fermer_la_nuit_copie", "Fermer la Nuit - copie"
+            "r", "p__fermer_la_nuit_copie", "Fermer la Nuit - copie"
         )
-        assert conn.send_result.call_args[0][1]["new_rule_id"] == "fermer_la_nuit_copie"
+        assert conn.send_result.call_args[0][1]["new_rule_id"] == "p__fermer_la_nuit_copie"
 
     @pytest.mark.asyncio
     async def test_default_name_and_unknown_rule(self) -> None:

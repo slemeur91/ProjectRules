@@ -708,6 +708,17 @@ def parse_project_notify(value: Any) -> dict[str, Any] | None:
     }
 
 
+def _script_variables(data: dict[str, Any]) -> tuple[str, str]:
+    """Names of the variables of a script receiving the title and the message."""
+    message_var = data.get("message_var") or "message"
+    title_var = data.get("title_var")
+    title_var = "title" if title_var is None else title_var
+    for var in (message_var, title_var):
+        if not isinstance(var, str) or (var and not _VARIABLE.match(var)):
+            raise ValueError(f"invalid variable name {var!r}")
+    return title_var, message_var
+
+
 @dataclass(slots=True)
 class NotifyChannel:
     """Way of sending a notification, defined once in the settings.
@@ -724,6 +735,9 @@ class NotifyChannel:
     data is added to the call (variables of a script). Its texts may hold
     {title} and {message}. It never replaces what the kind sets itself.
     The voice kinds only speak the message: the title is not read out.
+
+    A disabled channel sends nothing. It may have no target yet: a project
+    was imported without the settings of its channels (see transfer).
     """
 
     id: str
@@ -735,12 +749,19 @@ class NotifyChannel:
     targets: list[str] = field(default_factory=list)
     players: list[str] = field(default_factory=list)
     data: dict[str, Any] = field(default_factory=dict)
+    enabled: bool = True
+
+    @property
+    def complete(self) -> bool:
+        """Whether it says where to send (only a disabled channel may not)."""
+        return bool(self.target) and (self.kind != NOTIFY_KIND_TTS or bool(self.players))
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "id": self.id,
             "name": self.name,
+            "enabled": self.enabled,
             "kind": self.kind,
             "target": self.target,
             "title_var": self.title_var,
@@ -792,18 +813,23 @@ class NotifyChannel:
             raise ValueError(f"unknown kind {kind!r}")
         target = data.get("target")
         target = target.strip().lower() if isinstance(target, str) else ""
+        enabled = _to_bool(data.get("enabled"), True)
         expected = NOTIFY_KINDS[kind]
         targets: list[str] = []
         if kind == NOTIFY_KIND_ENTITY:
             # A channel saved by a former version only has its target
-            targets = parse_entity_ids(data.get("targets")) or parse_entity_ids([target])
-            if not targets:
+            targets = parse_entity_ids(data.get("targets")) or (
+                parse_entity_ids([target]) if target else []
+            )
+            if not targets and enabled:
                 raise ValueError("choose at least one entity")
             for entity_id in targets:
                 if entity_domain(entity_id) != expected:
                     raise ValueError(f"{entity_id!r} is not a {expected} entity")
-            target = targets[0]
-        if expected is None:
+            target = targets[0] if targets else ""
+        if not target and not enabled:
+            pass  # to complete before it can be enabled
+        elif expected is None:
             if not is_service(target):
                 raise ValueError(f"{target!r} is not a service")
         elif entity_domain(target) != expected or (
@@ -811,17 +837,12 @@ class NotifyChannel:
         ):
             raise ValueError(f"{target!r} is not a {expected} {'service' if kind == NOTIFY_KIND_NOTIFY else 'entity'}")
         players = parse_entity_ids(data.get("players")) if kind == NOTIFY_KIND_TTS else []
-        if kind == NOTIFY_KIND_TTS and not players:
+        if kind == NOTIFY_KIND_TTS and not players and enabled:
             raise ValueError("choose at least one media player")
         for player in players:
             if entity_domain(player) != "media_player":
                 raise ValueError(f"{player!r} is not a media player")
-        message_var = data.get("message_var") or "message"
-        title_var = data.get("title_var")
-        title_var = "title" if title_var is None else title_var
-        for var in (message_var, title_var):
-            if not isinstance(var, str) or (var and not _VARIABLE.match(var)):
-                raise ValueError(f"invalid variable name {var!r}")
+        title_var, message_var = _script_variables(data)
         return cls(
             id=_required_id(data, "id"),
             name=_required_name(data),
@@ -832,6 +853,7 @@ class NotifyChannel:
             targets=targets,
             players=players,
             data=parse_data(data, targets=True),
+            enabled=enabled,
         )
 
 
