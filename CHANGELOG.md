@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.10 (2026-12-21)
+
+- Éditeur de règle : une barre bleue sépare les conditions, les actions et les
+  notifications, et leurs titres sont en bleu. Les blocs (conditions, actions,
+  notifications) ont un fond plus foncé, qui les détache de l'éditeur.
+
 ## 0.1.9 (2026-12-20)
 
 - Onglet Règles : un seul bloc est déplié à la fois, règles indépendantes du

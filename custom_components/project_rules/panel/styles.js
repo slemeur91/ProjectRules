@@ -1060,8 +1060,9 @@ export const PANEL_STYLES = `
 
   /* Condition card */
   .condition-card {
-    background: var(--primary-background-color, #fafafa);
-    border: 1px solid var(--ca-border);
+    /* Shaded so the blocks stand out from the editor; fields stay light */
+    background: color-mix(in srgb, var(--primary-text-color, #212121) 7%, var(--ca-card-bg));
+    border: 1px solid color-mix(in srgb, var(--primary-text-color, #212121) 15%, transparent);
     border-radius: 8px;
     padding: 12px;
     margin-bottom: 8px;
@@ -1449,6 +1450,13 @@ export const PANEL_STYLES = `
     text-transform: uppercase;
     letter-spacing: 0.5px;
     margin: 16px 0 8px;
+  }
+  /* Rule editor: a bar before the conditions, the actions and the notifications */
+  .rule-editor .rule-conditions-label {
+    color: var(--ca-primary);
+    margin-top: 22px;
+    padding-top: 16px;
+    border-top: 2px solid color-mix(in srgb, var(--ca-primary) 70%, transparent);
   }
   .rule-no-conditions {
     font-size: 13px;
