@@ -70,21 +70,18 @@ export const StatusMixin = (Base) => class extends Base {
   }
 
   _renderStatusTable(project, targets) {
-    const numbers = new Map(this._numberedRules(Object.fromEntries(
-      Object.entries(this._config.rules || {}).filter(([, r]) => r.project_id === project.id)))
-      .map(({ r, n }) => [r.id, n]));
     let html = `<div class="table-scroll"><table class="st-table">
       <thead><tr><th class="st-target">${this._esc(this._t("status_col_target"))}</th><th class="st-state">${this._esc(this._t("status_col_state"))}</th><th class="st-rule">${this._esc(this._t("status_col_rule"))}</th><th class="st-status">${this._esc(this._t("status_col_status"))}</th></tr></thead><tbody>`;
-    for (const [title, group] of this._statusGroups(project, targets, numbers)) {
+    for (const [title, group] of this._statusGroups(project, targets)) {
       html += `<tr class="st-group"><th colspan="4" scope="colgroup">${this._esc(title)}<span class="rule-section-count">${group.length}</span></th></tr>`
-        + group.map(t => this._renderStatusRow(t, numbers)).join("");
+        + group.map(t => this._renderStatusRow(t)).join("");
     }
     return html + `</tbody></table></div>`;
   }
 
   // Targets by origin of their rule: independent of the scenario, the active
-  // scenario, none. In the order of the rules, then by name.
-  _statusGroups(project, targets, numbers) {
+  // scenario, none. By priority of the rules, then by name.
+  _statusGroups(project, targets) {
     const active = (this._config.scenarios || {})[project.active_scenario_id];
     const groups = [
       [this._t("rule_section_independent"), []],
@@ -95,13 +92,14 @@ export const StatusMixin = (Base) => class extends Base {
       const rule = t.live.rule_id && (this._config.rules || {})[t.live.rule_id];
       groups[!rule ? 2 : rule.independent ? 0 : 1][1].push(t);
     }
-    const rank = (t) => numbers.get(t.live.rule_id) || 0;
+    const order = this._rulesByPriority(this._config.rules).filter(r => r.project_id === project.id).map(r => r.id);
+    const rank = (t) => order.indexOf(t.live.rule_id);
     for (const [, list] of groups) list.sort((a, b) => rank(a) - rank(b));
     return groups.filter(([, list]) => list.length);
   }
 
-  _renderStatusRow(t, numbers) {
-    const rule = this._statusRuleHtml(t.live, numbers);
+  _renderStatusRow(t) {
+    const rule = this._statusRuleHtml(t.live);
     const state = this._statusStateParts(t.id, t.live);
     const st = t.status;
     const stateHtml = `${this._esc(state.main)}${state.sub ? `<div class="st-muted">${this._esc(state.sub)}</div>` : ""}`;
@@ -113,11 +111,10 @@ export const StatusMixin = (Base) => class extends Base {
     </tr>`;
   }
 
-  _statusRuleHtml(live, numbers) {
+  _statusRuleHtml(live) {
     const rule = live.rule_id && (this._config.rules || {})[live.rule_id];
     if (!rule) return `<span class="st-muted">${this._esc(this._t("status_no_rule"))}</span>`;
-    const num = numbers.get(rule.id);
-    return `<a class="st-rule-link" href="#" data-action="status-goto-rule" data-id="${this._esc(rule.id)}" title="${this._esc(this._t("status_goto_rule"))}">${num ? `#${num} ` : ""}${this._esc(rule.name)}</a>`
+    return `<a class="st-rule-link" href="#" data-action="status-goto-rule" data-id="${this._esc(rule.id)}" title="${this._esc(this._t("status_goto_rule"))}">${this._esc(rule.name)}</a>`
       + (rule.safety ? `<span class="st-safety" title="${this._esc(this._t("rule_safety"))}">${this._lucideIcon("shield", 13)}</span>` : "");
   }
 

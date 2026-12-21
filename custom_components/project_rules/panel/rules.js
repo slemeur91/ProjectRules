@@ -108,7 +108,7 @@ export const RulesMixin = (Base) => class extends Base {
     if (this._addingRule && !groups.some(g => g.key === this._addingRule)) this._addingRule = false;
     const matches = new Set(matching.map(r => r.id));
     // Rows of a group: those matching the filter, and the one being edited
-    const ctx = { all, filtering, edited };
+    const ctx = { filtering, edited };
     const view = groups.map(g => {
       const hidden = f.scenario && g.scenario && g.scenario.id !== f.scenario;
       const found = hidden ? [] : g.rules.filter(r => matches.has(r.id));
@@ -216,7 +216,7 @@ export const RulesMixin = (Base) => class extends Base {
   }
 
   // One rule: its row and, when open, its editor
-  _renderRuleBlock(r, group, i, { all, filtering, edited }) {
+  _renderRuleBlock(r, group, i, { filtering, edited }) {
     const activeId = this._project().active_scenario_id;
     const key = group.key;
     const first = i === 0;
@@ -255,8 +255,6 @@ export const RulesMixin = (Base) => class extends Base {
     html += this._renderRuleScenarios(r);
     html += '</div>';
     html += '<div class="rule-meta">';
-    // Real priority, also in a filtered list
-    html += `<span class="priority-badge">#${all.indexOf(r) + 1}</span>`;
     const rg = this._ruleGroups(r);
     html += rg.n > 1
       ? `<span>${this._t("rule_groups_count").replace("{n}", rg.n)}</span>`

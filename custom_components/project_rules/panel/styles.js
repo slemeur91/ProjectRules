@@ -1030,18 +1030,6 @@ export const PANEL_STYLES = `
     .rule-safety-inline { margin-left: 0; }
     .rule-noaction-inline { margin-left: 0; }
   }
-  .priority-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 28px;
-    padding: 2px 6px;
-    border-radius: 6px;
-    font-size: 11px;
-    font-weight: 600;
-    background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
-    color: var(--ca-primary);
-  }
 
   /* Inline editor for rules */
   .rule-editor {
@@ -1174,7 +1162,6 @@ export const PANEL_STYLES = `
   .scenario-card .sc-rule-row:last-child { border-bottom: none; }
   .scenario-card .sc-rule-label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
   .scenario-card .sc-rule-off .sc-rule-label > span:not(.sc-rule-off-badge),
-  .scenario-card .sc-rule-off .priority-badge { opacity: 0.45; }
   .scenario-card .sc-rule-off .toggle { opacity: 0.55; }
   .sc-rule-off-badge { font-size: 11px; padding: 1px 8px; border-radius: 10px; color: var(--ca-secondary-text); border: 1px dashed var(--ca-border); white-space: nowrap; }
 

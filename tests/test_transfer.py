@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 
 import pytest
+from homeassistant.core import callback
 from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.project_rules import api
@@ -220,7 +221,7 @@ class TestChannels:
     @pytest.mark.asyncio
     async def test_disabled_channel_is_silent(self, home) -> None:  # noqa: F811
         sent = []
-        home.hass.services.async_register("notify", "phone", lambda call: sent.append(dict(call.data)))
+        home.hass.services.async_register("notify", "phone", callback(lambda call: sent.append(dict(call.data))))
         home.storage.notification_channels = [{**PHONE, "enabled": False}]
         home.coordinator.notifier.send(["ch_phone"], "T", "M", {}, {})
         await home.settle()
@@ -342,7 +343,8 @@ class TestImport:
     @pytest.mark.asyncio
     async def test_nothing_notified(self, home) -> None:  # noqa: F811
         sent = []
-        home.hass.services.async_register("notify", "phone", lambda call: sent.append(call.data["message"]))
+        # callback: called in the loop, not in a thread the test would not wait for
+        home.hass.services.async_register("notify", "phone", callback(lambda call: sent.append(call.data["message"])))
         home.storage.notification_channels = [PHONE]
         await _bureau(home, notify=[{"channels": ["ch_phone"], "on_end": True}])
         data = await _export(home, projects=["bureau"], general=False)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.11 (2026-12-21)
+
+- Onglets Règles, Projets et État : le numéro des règles (#1, #2…) n'est plus
+  affiché. Les règles restent dans l'ordre de priorité.
+- Choix du scénario : les lignes n'ont plus de numéro. La première dont les
+  conditions sont remplies l'emporte toujours.
+
 ## 0.1.10 (2026-12-21)
 
 - Éditeur de règle : une barre bleue sépare les conditions, les actions et les
