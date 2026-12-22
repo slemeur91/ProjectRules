@@ -84,7 +84,7 @@ export const EventsMixin = (Base) => class extends Base {
     this._addingScenario = false;
     this._editingScenario = null;
     this._projectForm = null;
-    this._logEntries = null;
+    this._logEntries = null; this._logFailed = false;
     this._stopCondPreview();
     this._render();
     // Not refreshed while another tab or a rule was open
@@ -252,6 +252,7 @@ export const EventsMixin = (Base) => class extends Base {
         this._logFilter = actionEl.dataset.filter || null;
         this._render();
         break;
+      case "log-retry": this._logFailed = false; this._render(); break;
       case "log-clear":
         // The backend clears the whole log, even with a project filter: say so
         this._showConfirm(this._t(this._logProject ? "log_clear_confirm_all" : "log_clear_confirm"), async () => {
@@ -371,7 +372,7 @@ export const EventsMixin = (Base) => class extends Base {
     // entry limit applies to that project only)
     if (el.matches('[data-action="log-project"]')) {
       this._logProject = el.value || null;
-      this._logEntries = null;
+      this._logEntries = null; this._logFailed = false;
       this._render();
       return;
     }
@@ -475,7 +476,12 @@ export const EventsMixin = (Base) => class extends Base {
       if (picked && this._hass?.states?.[el.value.trim()]) this._onEntityAdd(el);
       return;
     }
-    if (el.matches('[data-project-field="name"]') && el.value.trim()) { this._setInputInvalid(el, null); return; }
+    if (el.matches('[data-project-field="name"], [data-rule-new-field="name"], [data-scenario-field="name"]') && el.value.trim()) { this._setInputInvalid(el, null); return; }
+
+    if (el.matches("[data-settings-field].input-invalid") && !this._settingsNumberError(el.value, el.min, el.max)) {
+      this._setInputInvalid(el, null);
+      return;
+    }
 
     // Rule editor field marked invalid on save: unmark once corrected
     // (condition numbers are checked again just below).
@@ -519,6 +525,15 @@ export const EventsMixin = (Base) => class extends Base {
     const v = el.validity;
     if (!v) return false;
     return !!(v.badInput || v.rangeUnderflow || v.rangeOverflow || v.valueMissing || v.typeMismatch || v.patternMismatch);
+  }
+
+  // Form of a rule or a scenario without a name: said, and the field shown
+  _nameMissing(form, name) {
+    if (name.trim()) return false;
+    const input = form.querySelector('[data-rule-new-field="name"], [data-scenario-field="name"]');
+    if (input) { this._setInputInvalid(input, this._t("error_name_required")); input.focus(); }
+    this._showToast(this._t("error_name_required"), true);
+    return true;
   }
 
   _setInputInvalid(el, message) {

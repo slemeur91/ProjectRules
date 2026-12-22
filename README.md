@@ -81,7 +81,9 @@ Projet
   déjà est désactivée. Elle redevient libre quand plus aucune règle ne
   l'utilise.
 - **Scénarios** : leur nom est unique dans le projet. Le scénario actif ne peut
-  pas être supprimé : il faut d'abord en activer un autre.
+  pas être supprimé : il faut d'abord en activer un autre. En supprimer un
+  désactive les règles qui ne servaient que dans celui-ci (elles sont nommées
+  avant de confirmer).
 - **Règles** : une règle **indépendante du scénario** s'applique quel que soit
   le scénario actif, par exemple le hors-gel ou la commande de la chaudière.
   Les autres s'appliquent seulement dans les scénarios choisis dans leur
@@ -472,7 +474,8 @@ Les services, eux, traitent toujours toute la configuration : un projet absent
 du fichier importé est supprimé.
 
 Si deux projets utilisent la même entité, ou si le fichier est incohérent
-(projet inconnu, nom en double, projet sans scénario, action invalide), tout l'import est refusé
+(projet inconnu, nom en double, projet sans scénario, action invalide,
+règle ou scénario sans nom), tout l'import est refusé
 et rien n'est modifié. Un import ou un export refusé affiche la raison, aussi
 avec les services `project_rules.import_config` et `project_rules.export_config`.
 

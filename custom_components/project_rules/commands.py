@@ -24,6 +24,8 @@ from homeassistant.exceptions import TemplateError
 from homeassistant.helpers.service import async_get_all_descriptions
 from homeassistant.helpers.template import Template
 
+from .ha_condition import info_entities
+
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
@@ -162,7 +164,7 @@ def template_entities(hass: HomeAssistant, value: Any) -> set[str]:
         info = Template(value, hass).async_render_to_info()
     except TemplateError:
         return set()
-    return set(info.entities)
+    return info_entities(hass, info)
 
 
 def entity_domain(target_id: str) -> str | None:

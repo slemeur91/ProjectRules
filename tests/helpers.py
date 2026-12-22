@@ -42,6 +42,8 @@ def _make_coordinator() -> MagicMock:
     coordinator.get_active_rules = MagicMock(return_value={})
     coordinator.get_live_targets = MagicMock(return_value={})
     coordinator.log_storage = None
+    coordinator.version = "0"
+    coordinator.engine.async_prepare_ha_conditions = AsyncMock()
     return coordinator
 
 

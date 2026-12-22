@@ -674,7 +674,7 @@ export const ScenariosMixin = (Base) => class extends Base {
     const form = btn.closest(".inline-form");
     if (!form) return;
     const name = form.querySelector('[data-scenario-field="name"]')?.value || "";
-    if (!name.trim()) return;
+    if (this._nameMissing(form, name)) return;
     const icon = this._readScenarioIcon(form, "mdi:home");
     try {
       const result = await this._ws("project_rules/scenario/add", { project_id: this._projectId, name: name.trim(), icon: icon });
@@ -688,7 +688,7 @@ export const ScenariosMixin = (Base) => class extends Base {
     const form = btn.closest(".inline-form");
     if (!form) return;
     const name = form.querySelector('[data-scenario-field="name"]')?.value || "";
-    if (!name.trim()) return;
+    if (this._nameMissing(form, name)) return;
     const icon = this._readScenarioIcon(form, "mdi:home");
     try {
       const result = await this._ws("project_rules/scenario/update", { scenario_id: scenarioId, name: name.trim(), icon: icon });
@@ -704,7 +704,12 @@ export const ScenariosMixin = (Base) => class extends Base {
       this._showToast(this._t(last ? "scenario_last" : "error_scenario_active"), true);
       return;
     }
-    this._showConfirm(this._t("confirm_delete"), async () => {
+    // Rules only used in this scenario: the server switches them off
+    const alone = this._rulesByPriority(this._projectRules()).filter(r => r.enabled !== false && !r.safety && !r.independent
+      && Array.isArray(r.scenario_ids) && r.scenario_ids.length === 1 && r.scenario_ids[0] === scenarioId);
+    const message = this._t("confirm_delete") + (alone.length
+      ? " " + this._t("scenario_delete_rules").replace("{rules}", () => alone.map(r => r.name).join(", ")) : "");
+    this._showConfirm(message, async () => {
       try {
         const result = await this._ws("project_rules/scenario/delete", { scenario_id: scenarioId });
         this._updateConfigFromResult(result);

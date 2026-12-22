@@ -62,18 +62,12 @@ def get_sun_event_time(
 
 def get_sunrise_time(hass: HomeAssistant) -> float | None:
     """Get today's sunrise time as timestamp."""
-    sunrise = get_astral_event_date(hass, SUN_EVENT_SUNRISE, dt_util.now())
-    if sunrise is None:
-        return None
-    return sunrise.timestamp()
+    return get_sun_event_time(hass, SUN_EVENT_SUNRISE)
 
 
 def get_sunset_time(hass: HomeAssistant) -> float | None:
     """Get today's sunset time as timestamp."""
-    sunset = get_astral_event_date(hass, SUN_EVENT_SUNSET, dt_util.now())
-    if sunset is None:
-        return None
-    return sunset.timestamp()
+    return get_sun_event_time(hass, SUN_EVENT_SUNSET)
 
 
 def get_dawn_time(hass: HomeAssistant) -> float | None:

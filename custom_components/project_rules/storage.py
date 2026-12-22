@@ -187,9 +187,10 @@ _CONFIG_TOP_KEYS = frozenset({
 def _normalize_entries(data: dict[str, Any]) -> None:
     """Rules and scenarios of an imported file in their normalised form (in place).
 
-    Corrupt entries are skipped and the others keyed by their own id, so bad
-    types cannot crash the update cycle later.
+    Keyed by their own id. An entry that cannot be read is refused with the
+    whole file (ValueError): left out, it would be lost without a word.
     """
+    labels = {"rules": "Rule", "scenarios": "Scenario"}
     _validators: dict[str, type] = {
         "rules": Rule,
         "scenarios": Scenario,
@@ -202,13 +203,14 @@ def _normalize_entries(data: dict[str, Any]) -> None:
                 key = entry.id
                 if not isinstance(key, str) or not key:
                     raise ValueError("missing id")
+                if not str(entry.name or "").strip():
+                    raise ValueError("missing name")
                 normalised = entry.to_dict()
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.warning(
-                    "Skipping invalid %s entry '%s' during import: %s",
-                    section, k, err,
-                )
-                continue
+            except KeyError as err:
+                raise ValueError(f"{labels[section]} '{k}': missing {err.args[0]}") from err
+            except Exception as err:
+                name = v.get("name", k) if isinstance(v, dict) else k
+                raise ValueError(f"{labels[section]} '{name}': {err}") from err
             if key != k:
                 _LOGGER.warning(
                     "Import: %s entry '%s' stored under its id '%s'", section, k, key
@@ -425,7 +427,7 @@ class RulesStorage:
                 _normalize_stored_data(self._data),
             ]
             if any(changed):
-                self._schedule_save()
+                self.schedule_save()
         self._invalidate_cache()
 
     def _convert_older_data(self) -> None:
@@ -452,7 +454,7 @@ class RulesStorage:
         if declared is not None or any(test_modes):
             self._data.pop(HANDLED_RULES_KEY, None)
         if declared is not None or test_modes:
-            self._schedule_save()
+            self.schedule_save()
 
     def _complete_rule_scenarios(self) -> bool:
         """Give every rule an explicit scenario list (all those of its project by default).
@@ -751,14 +753,14 @@ class RulesStorage:
         """The automatic selection of a project chooses again at the next update."""
         choices = self._data.get(SCENARIO_CHOICE_KEY)
         if isinstance(choices, dict) and choices.pop(project_id, None) is not None:
-            self._schedule_save()
+            self.schedule_save()
 
     def set_active_scenario(self, scenario_id: str) -> None:
         """Make a scenario the active one of its project (debounced save)."""
         project_id = self.scenarios[scenario_id].project_id
         self._data["projects"][project_id]["active_scenario_id"] = scenario_id
         self._cache_projects = None
-        self._schedule_save()
+        self.schedule_save()
 
     async def async_activate_scenario(self, scenario_id: str) -> None:
         """Make a scenario the active one of its project."""
@@ -1235,11 +1237,36 @@ class RulesStorage:
                 rule_data["scenario_ids"] = [s for s in ids if s in members[project_id]]
                 self._disable_if_no_scenario(rule_data)
 
-    def schedule_save(self) -> None:
-        """Debounced save, for values changed in bursts."""
-        self._schedule_save()
+    # ------------------------------------------------------------------
+    # Runtime state (see the *_KEY constants): kept in the store with the
+    # configuration, never exported
+    # ------------------------------------------------------------------
 
-    def _schedule_save(self) -> None:
+    def read_state[T](self, key: str, kind: type[T]) -> T | None:
+        """A runtime state, None when absent or damaged (other type)."""
+        value = self._data.get(key)
+        return value if isinstance(value, kind) else None
+
+    def write_state(self, key: str, value: Any) -> None:
+        """Replace a runtime state (None: remove it), saved when it changed.
+
+        value must not be an object already read from the store.
+        """
+        if self._data.get(key) == value:
+            return
+        if value is None:
+            del self._data[key]
+        else:
+            self._data[key] = value
+        self.schedule_save()
+
+    def state_dict(self, key: str) -> dict[str, Any]:
+        """A runtime state to change in place, then schedule_save(). Created when absent or damaged."""
+        if self.read_state(key, dict) is None:
+            self._data[key] = {}
+        return self._data[key]
+
+    def schedule_save(self) -> None:
         """Schedule a debounced save through the HA Store.
 
         Multiple rapid updates are batched into a single write after

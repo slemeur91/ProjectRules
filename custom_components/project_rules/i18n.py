@@ -50,8 +50,8 @@ _TEXTS: dict[str, dict[str, str]] = {
         "attr_humidity": "humidity",
         "attr_preset_mode": "preset",
         # First scenario of a new project
-        # Device models
         "scenario_default": "Default",
+        # Device models
         "model_project": "Project",
         "model_controller": "Controller",
     },

@@ -503,7 +503,7 @@ class TestConditionOperator:
             ],
         )
 
-        result = engine._evaluate_conditions(rule, target_id)
+        result = engine._evaluate_conditions(rule)
         assert result is True
 
     def test_and_operator_one_false(
@@ -529,7 +529,7 @@ class TestConditionOperator:
             ],
         )
 
-        result = engine._evaluate_conditions(rule, target_id)
+        result = engine._evaluate_conditions(rule)
         assert result is False
 
     def test_or_operator_one_true(
@@ -555,7 +555,7 @@ class TestConditionOperator:
             ],
         )
 
-        result = engine._evaluate_conditions(rule, target_id)
+        result = engine._evaluate_conditions(rule)
         assert result is True
 
     def test_or_operator_all_false(
@@ -581,7 +581,7 @@ class TestConditionOperator:
             ],
         )
 
-        result = engine._evaluate_conditions(rule, target_id)
+        result = engine._evaluate_conditions(rule)
         assert result is False
 
     def test_default_operator_is_and(
@@ -607,7 +607,7 @@ class TestConditionOperator:
         )
 
         # Default is AND, so one false condition should fail
-        result = engine._evaluate_conditions(rule, target_id)
+        result = engine._evaluate_conditions(rule)
         assert result is False
 
     def test_empty_conditions_returns_true(
@@ -629,8 +629,8 @@ class TestConditionOperator:
             conditions=[],
         )
 
-        assert engine._evaluate_conditions(rule_and, target_id) is True
-        assert engine._evaluate_conditions(rule_or, target_id) is True
+        assert engine._evaluate_conditions(rule_and) is True
+        assert engine._evaluate_conditions(rule_or) is True
 
 
 class TestTimeAfterSunriseCondition:

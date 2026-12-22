@@ -199,7 +199,10 @@ export const SettingsMixin = (Base) => class extends Base {
       const value = kind === "checkbox" ? input.checked : input.value;
       // The stored value the input was rendered with (first capture only)
       const initial = draft[field] ? draft[field].initial : this._settingsInputDefault(input);
-      draft[field] = { kind, value, initial };
+      // section: from the first capture, made before another one is shown
+      draft[field] = kind === "number"
+        ? { kind, value, initial, min: input.min, max: input.max, section: draft[field]?.section || this._activeSettingsSection || "sensors" }
+        : { kind, value, initial };
     });
     this._settingsDraft = draft;
   }
@@ -255,6 +258,14 @@ export const SettingsMixin = (Base) => class extends Base {
     return this._saveSettingsDraft();
   }
 
+  // Why a number cannot be saved ("" when it can)
+  _settingsNumberError(value, min, max) {
+    const text = String(value ?? "").trim();
+    const n = Number(text);
+    if (text && Number.isFinite(n) && !(min && n < Number(min)) && !(max && n > Number(max))) return "";
+    return min && max ? this._t("command_out_of_range").replace("{min}", min).replace("{max}", max) : this._t("input_invalid_number");
+  }
+
   // Returns true once saved (false when invalid or on error).
   async _saveSettingsDraft() {
     const data = {};
@@ -265,9 +276,9 @@ export const SettingsMixin = (Base) => class extends Base {
       if (d.kind === "checkbox") {
         data[field] = !!d.value;
       } else if (d.kind === "number") {
-        // An empty number is left out and keeps its stored value
-        const n = parseFloat(String(d.value ?? "").trim());
-        if (Number.isFinite(n)) data[field] = n;
+        const error = this._settingsNumberError(d.value, d.min, d.max);
+        if (error) { this._showSettingsError(field, d, error); return false; }
+        data[field] = Number(d.value);
       } else {
         data[field] = String(d.value ?? "").trim() || null;
       }
@@ -279,6 +290,17 @@ export const SettingsMixin = (Base) => class extends Base {
       try { this._updateConfigFromResult(result); } finally { this._skipSettingsCapture = false; }
       return true;
     } catch (e) { console.error(e); this._showError(e); return false; }
+  }
+
+  // The field may be in another section than the one shown
+  _showSettingsError(field, d, error) {
+    if (d.section && d.section !== (this._activeSettingsSection || "sensors")) {
+      this._activeSettingsSection = d.section;
+      this._render();
+    }
+    const input = this.shadowRoot.querySelector(`[data-settings-field="${field}"]`);
+    if (input) { this._setInputInvalid(input, error); input.focus(); }
+    this._showToast(error, true);
   }
 
   // Unsaved settings would be missing from the export: offer to save first.
@@ -310,7 +332,7 @@ export const SettingsMixin = (Base) => class extends Base {
       return true;
     } catch (e) {
       console.error(e);
-      alert(this._t("settings_export_error") + this._colon() + e.message);
+      this._showToast(this._t("settings_export_error") + this._colon() + e.message, true);
       return false;
     }
   }
@@ -325,7 +347,7 @@ export const SettingsMixin = (Base) => class extends Base {
       try {
         data = JSON.parse(reader.result);
       } catch (e) {
-        alert(this._t("settings_import_error") + this._colon() + this._t("import_invalid_json"));
+        this._showToast(this._t("settings_import_error") + this._colon() + this._t("import_invalid_json"), true);
         return;
       }
       this._openImportWindow(data);

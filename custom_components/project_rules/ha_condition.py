@@ -22,10 +22,12 @@ import yaml
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import condition as ha_condition
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 from homeassistant.helpers.template import Template
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.template import RenderInfo
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,6 +44,23 @@ class CompiledCondition:
     # referenced entities are re-read by refresh_template_entities().
     static_entities: set[str] = field(default_factory=set)
     templates: list[Any] = field(default_factory=list)
+    # "target" sections (area, device, label...), expanded at the same time
+    targets: list[dict[str, Any]] = field(default_factory=list)
+
+    def unload(self) -> None:
+        """Release what the checker listens to (since Home Assistant 2026.9).
+
+        A condition with a duration follows its entities by itself: without
+        this, it would do so until the restart.
+        """
+        checker, self.checker = self.checker, None
+        release = getattr(checker, "async_unload", None)
+        if release is None:
+            return
+        try:
+            release()
+        except Exception:
+            _LOGGER.exception("Could not release a Home Assistant condition")
 
     @property
     def valid(self) -> bool:
@@ -106,6 +125,45 @@ def _find_templates(validated: Any) -> list[Template]:
     return templates
 
 
+def _find_targets(validated: Any) -> list[dict[str, Any]]:
+    """The "target" sections of a validated condition and of those it holds."""
+    targets: list[dict[str, Any]] = []
+    stack = [validated]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            if isinstance(item.get("target"), dict):
+                targets.append(item["target"])
+            stack.extend(item.get("conditions") or [])
+    return targets
+
+
+def _target_entities(hass: HomeAssistant, targets: list[dict[str, Any]]) -> set[str]:
+    """Entities of the areas, devices, labels... named by conditions now."""
+    entities: set[str] = set()
+    for config in targets:
+        try:
+            found = async_extract_referenced_entity_ids(hass, TargetSelection(config))
+            entities |= found.referenced | found.indirectly_referenced
+        except Exception as err:  # noqa: BLE001 -- entities are only used to listen
+            _LOGGER.debug("Cannot extract entities of target %s: %s", config, err)
+    return entities
+
+
+def info_entities(hass: HomeAssistant, info: RenderInfo) -> set[str]:
+    """Entities a rendered template read, with those of the domains it went through.
+
+    "states.light" gives the lights existing now. A template going through all
+    the states ("states") is left to the periodic evaluation: following every
+    entity would evaluate the rules without end.
+    """
+    entities = set(info.entities)
+    domains = set(info.domains) | set(info.domains_lifecycle)
+    if domains:
+        entities.update(hass.states.async_entity_ids(domains))
+    return entities
+
+
 def _render_entities(hass: HomeAssistant, templates: list[Template]) -> set[str]:
     """Entities the templates currently reference (best effort).
 
@@ -120,22 +178,21 @@ def _render_entities(hass: HomeAssistant, templates: list[Template]) -> set[str]
         try:
             if template.hass is None:
                 template.hass = hass
-            entities |= set(template.async_render_to_info().entities)
+            entities |= info_entities(hass, template.async_render_to_info())
         except Exception as err:  # noqa: BLE001 -- best effort, rendering may fail
             _LOGGER.debug("Cannot extract entities from template %s: %s", template, err)
     return entities
 
 
-def _template_entities(hass: HomeAssistant, validated: Any) -> set[str]:
-    """Collect entities referenced by templates inside a validated config."""
-    return _render_entities(hass, _find_templates(validated))
-
-
 def refresh_template_entities(hass: HomeAssistant, compiled: CompiledCondition) -> bool:
-    """Re-render the templates of a compiled condition; True if entities changed."""
-    if compiled.checker is None or not compiled.templates:
+    """Re-read the templates and targets of a compiled condition; True if entities changed."""
+    if compiled.checker is None or not (compiled.templates or compiled.targets):
         return False
-    entities = compiled.static_entities | _render_entities(hass, compiled.templates)
+    entities = (
+        compiled.static_entities
+        | _render_entities(hass, compiled.templates)
+        | _target_entities(hass, compiled.targets)
+    )
     if entities == compiled.entities:
         return False
     compiled.entities = entities
@@ -161,10 +218,11 @@ async def async_compile(hass: HomeAssistant, config: Any) -> CompiledCondition:
         _LOGGER.debug("Cannot extract entities of %s: %s", config, err)
         static = set()
     templates = _find_templates(validated)
-    entities = static | _render_entities(hass, templates)
+    targets = _find_targets(validated)
+    entities = static | _render_entities(hass, templates) | _target_entities(hass, targets)
     return CompiledCondition(
         checker=checker, entities=entities,
-        static_entities=static, templates=templates,
+        static_entities=static, templates=templates, targets=targets,
     )
 
 

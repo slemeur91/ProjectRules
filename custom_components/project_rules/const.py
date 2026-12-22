@@ -72,14 +72,15 @@ PAUSE_MODE_RULE: Final = "rule"
 PAUSE_MODE_FIRST: Final = "first"
 PAUSE_MODES: Final = (PAUSE_MODE_DURATION, PAUSE_MODE_RULE, PAUSE_MODE_FIRST)
 DEFAULT_PAUSE_MODE: Final = PAUSE_MODE_FIRST
+DEFAULT_PAUSE_MINUTES: Final = 60
+PAUSE_MINUTES_MIN: Final = 1
+PAUSE_MINUTES_MAX: Final = 1440
 
 
 def pause_mode(value: object) -> object:
     """Mode as stored by any version: the former "off" is now "rule"."""
     return PAUSE_MODE_RULE if value == PAUSE_MODE_OFF else value
-DEFAULT_PAUSE_MINUTES: Final = 60
-PAUSE_MINUTES_MIN: Final = 1
-PAUSE_MINUTES_MAX: Final = 1440
+
 
 # Activity log
 LOG_STORAGE_KEY: Final = f"{DOMAIN}.log"

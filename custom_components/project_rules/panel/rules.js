@@ -633,7 +633,7 @@ export const RulesMixin = (Base) => class extends Base {
     }
     // YAML conditions: wait until params.config matches the typed YAML
     await this._flushHaValidations(ruleId);
-    const data = this._collectRuleEditorData(this.shadowRoot, ruleId);
+    const data = this._collectRuleEditorData(ruleId);
     if (!data) return;
     // A valid YAML condition the form can show goes back to the form view
     // (templates and other complex conditions stay in YAML).
@@ -713,7 +713,7 @@ export const RulesMixin = (Base) => class extends Base {
     const form = btn.closest(".inline-form");
     if (!form) return;
     const name = form.querySelector('[data-rule-new-field="name"]')?.value || "";
-    if (!name.trim()) return;
+    if (this._nameMissing(form, name)) return;
     try {
       const data = { project_id: this._projectId, name: name.trim(), independent: this._addingRule === "independent" };
       if (!data.independent) data.scenario_ids = [this._addingRule.slice(3)];
@@ -738,7 +738,6 @@ export const RulesMixin = (Base) => class extends Base {
     return saved;
   }
 
-  // Open another rule editor (or none): the previous draft is discarded.
   // Copy placed right below the original, active, and opened for editing.
   async _onRuleDuplicate(ruleId) {
     const rule = (this._config.rules || {})[ruleId];
@@ -760,6 +759,7 @@ export const RulesMixin = (Base) => class extends Base {
     } catch (e) { console.error(e); this._showError(e); }
   }
 
+  // Open another rule editor (or none): the previous draft is discarded.
   _setExpandedRule(ruleId) {
     this._discardRuleDraft();
     this._selEdit = null;
@@ -839,17 +839,12 @@ export const RulesMixin = (Base) => class extends Base {
     return p;
   }
 
-  _buildRulePayload(ruleId, rule, overrideConditions = null, overrideGroups = null) {
-    const groupInfo = this._ruleGroups(rule);
-    let op = groupInfo.between;
-    let groupOps = groupInfo.ops;
-    if (overrideGroups) { groupOps = overrideGroups.ops; op = overrideGroups.between; }
+  _buildRulePayload(ruleId, rule) {
+    const { between: op, ops: groupOps } = this._ruleGroups(rule);
     // scenario_ids null = member of every scenario (all chips selected)
     const scenarioIds = Array.isArray(rule.scenario_ids)
       ? [...rule.scenario_ids] : Object.keys(this._projectScenarios());
-    // Conditions from override (pending add/delete) or the draft
-    const source = overrideConditions ?? (rule.conditions || []);
-    const conditions = source.map(c => ({
+    const conditions = (rule.conditions || []).map(c => ({
       type: c.type, params: this._condParamsPayload(c.params),
       group: Math.min(parseInt(c.group, 10) || 0, Math.max(groupOps.length - 1, 0)),
       negate: !!c.negate,
@@ -872,10 +867,10 @@ export const RulesMixin = (Base) => class extends Base {
   }
 
   // Payload of rule/update for the open editor (draft + DOM-only fields).
-  _collectRuleEditorData(root, ruleId, overrideConditions = null, overrideGroups = null) {
+  _collectRuleEditorData(ruleId) {
     if (ruleId === this._expandedRule) this._syncRuleDraftFromDom();
     const rule = this._edRule(ruleId);
     if (!rule) return null;
-    return this._buildRulePayload(ruleId, rule, overrideConditions, overrideGroups);
+    return this._buildRulePayload(ruleId, rule);
   }
 };

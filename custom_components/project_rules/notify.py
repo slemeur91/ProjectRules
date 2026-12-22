@@ -97,8 +97,9 @@ class Notifier:
         message: str,
         values: dict[str, str],
         log_data: dict[str, Any],
-    ) -> None:
+    ) -> list[asyncio.Task[Any]]:
         """Send a notification (in the background) through each channel."""
+        tasks: list[asyncio.Task[Any]] = []
         title = render(title, values)
         message = render(message, values)
         channels = self._channels()
@@ -109,9 +110,10 @@ class Notifier:
                 continue
             if not channel.enabled:
                 continue  # on purpose: not an error
-            self._coordinator.async_create_task(
+            tasks.append(self._coordinator.async_create_task(
                 self._async_send(channel, title, message, log_data), "rules_notify"
-            )
+            ))
+        return tasks
 
     async def _async_send(
         self, channel: NotifyChannel, title: str, message: str, log_data: dict[str, Any]

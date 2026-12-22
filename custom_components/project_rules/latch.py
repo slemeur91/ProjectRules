@@ -28,11 +28,10 @@ class LatchMixin:
 
     def _restore_latches(self) -> None:
         """Targets held by a re-arm safety rule stay held across a restart."""
-        stored = self.storage._data.get(SAFETY_LATCH_KEY)
+        stored = self.storage.read_state(SAFETY_LATCH_KEY, dict) or {}
         self._safety_latched = {
-            target_id: rule_id for target_id, rule_id in stored.items()
-            if isinstance(rule_id, str)
-        } if isinstance(stored, dict) else {}
+            target_id: rule_id for target_id, rule_id in stored.items() if isinstance(rule_id, str)
+        }
         if self._safety_latched:
             _LOGGER.warning(
                 "Startup: held by a safety rule until re-armed: %s",
@@ -41,11 +40,7 @@ class LatchMixin:
 
     def _persist_latches(self) -> None:
         """Write the latches into the store (debounced save) when changed."""
-        data = self.storage._data
-        if (data.get(SAFETY_LATCH_KEY) or {}) == self._safety_latched:
-            return
-        data[SAFETY_LATCH_KEY] = dict(self._safety_latched)
-        self.storage.schedule_save()
+        self.storage.write_state(SAFETY_LATCH_KEY, dict(self._safety_latched) or None)
 
     def _forget_latches_except(self, keep: set[str]) -> None:
         """Drop the latches of targets that no longer exist."""

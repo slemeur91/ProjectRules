@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.12 (2026-12-22)
+
+- « Depuis au moins N min » : la durée en cours continue quand on ajoute une
+  cible, déplace ou supprime une autre condition, ou déplace une ligne du choix
+  du scénario. Changer la condition elle-même la fait toujours repartir.
+- Conditions en YAML : un modèle qui parcourt un type d'entité (`states.light`)
+  et une condition visant une pièce, un appareil ou une étiquette réagissent
+  tout de suite, et non plus dans la minute.
+- Les conditions récentes de Home Assistant avec une durée (`for:`) sont
+  libérées quand elles ne servent plus.
+- Une notification de modification hors de la règle encore en attente est
+  envoyée avant un rechargement ou un arrêt de Home Assistant.
+- Import : un fichier contenant une règle ou un scénario illisible (sans nom,
+  par exemple) est refusé. Cette règle était perdue sans message.
+- Suppression d'un scénario : les règles qui ne servent que dans celui-ci, et
+  seront donc désactivées, sont annoncées avant de confirmer.
+- Panneau : un nom oublié ou un réglage vide ou hors limites est signalé, le
+  journal qui n'a pas pu être chargé n'apparaît plus comme vide, et l'aperçu des
+  conditions du choix du scénario reprend quand on revient sur le panneau.
+- Chaque règle n'est évaluée qu'une fois par calcul, quel que soit son nombre de
+  cibles : le calcul est plus rapide.
+- Éditeur de règle plus rapide avec beaucoup d'entités : la liste des entités
+  proposées est partagée entre les conditions.
+- L'échec d'un export ou un fichier d'import illisible s'affiche comme les autres
+  messages du panneau, et non plus dans une fenêtre du navigateur.
+- Simplification interne du code : enregistrement de l'état en cours, calculs du
+  lever et du coucher du soleil, vérification des règles reçues du panneau.
+
 ## 0.1.11 (2026-12-21)
 
 - Onglets Règles, Projets et État : le numéro des règles (#1, #2…) n'est plus

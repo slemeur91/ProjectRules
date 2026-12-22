@@ -11,6 +11,7 @@ Assistant, attributes named, brightness and positions in %.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -35,6 +36,8 @@ _LOGGER = logging.getLogger(__name__)
 # Wait for the other targets of the rule (seconds)
 GROUP_DELAY = 10.0
 GROUP_MAX_DELAY = 60.0
+# Longest wait for the notifications sent when closing (seconds)
+FLUSH_TIMEOUT = 8.0
 
 MOMENT_CHANGE = "change"
 MOMENT_RESUME = "resume"
@@ -110,13 +113,21 @@ class TargetNotices:
             self._unsub()
             self._unsub = None
 
-    def flush(self) -> None:
-        """Send what is waiting now."""
+    async def async_flush(self) -> None:
+        """Send what is waiting now, before closing (FLUSH_TIMEOUT at most)."""
         self.cancel()
-        if self._groups:
-            self._on_timer(None)
+        groups, self._groups = self._groups, {}
+        if not groups:
+            return
+        tasks = await self._async_send(groups)
+        if tasks:
+            _done, late = await asyncio.wait(tasks, timeout=FLUSH_TIMEOUT)
+            for task in late:
+                task.cancel()
 
-    async def _async_send(self, groups: dict[tuple[str, str], _Group]) -> None:
+    async def _async_send(self, groups: dict[tuple[str, str], _Group]) -> list[asyncio.Task[Any]]:
+        """Start sending the groups; the tasks doing it."""
+        tasks: list[asyncio.Task[Any]] = []
         for (rule_id, moment), group in groups.items():
             rule = self._coordinator.storage.rules.get(rule_id)
             if rule is None:
@@ -132,9 +143,10 @@ class TargetNotices:
             # The placeholders of the other moment are emptied, not left as is
             values = {**dict.fromkeys(_PLACEHOLDERS, ""), **values}
             key = "message_change" if moment == MOMENT_CHANGE else "message_resume"
-            self._coordinator.notify_rule_moment(
+            tasks += self._coordinator.notify_rule_moment(
                 rule, moment, list(group.targets), notifications, key, values
             )
+        return tasks
 
     async def _async_values(self, moment: str, group: _Group) -> dict[str, str]:
         """{changes}, {state}, {expected}, {until} and {reason} of a group."""

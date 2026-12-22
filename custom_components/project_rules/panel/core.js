@@ -133,7 +133,7 @@ export class PanelCore extends HTMLElement {
     // dead after the first disconnect. The call is idempotent.
     if (this._initialized) {
       this._subscribeUpdates();
-      if (this._activeTab === "rules" && this._expandedRule) this._startCondPreview();
+      if (this._expandedRule && this._condEditorTab()) this._startCondPreview();
       // Back on the panel: the "now" line catches up and moves again
       this._tickNow();
     }
@@ -526,6 +526,7 @@ export class PanelCore extends HTMLElement {
       this._updateRegion(shell, "confirm", this._renderConfirmDialog());
       this._refreshTransfer();
     }
+    this._syncEntityList();
     this._applySettingsDraft();
     this._settingsDomStale = false;
     this._syncNowTimer();
@@ -546,6 +547,23 @@ export class PanelCore extends HTMLElement {
     const el = shell.querySelector(`[data-region="${name}"]`);
     if (!el) return;
     el.innerHTML = html;
+  }
+
+  // Suggestions shared by every entity field of the conditions: one list,
+  // outside the regions, written again only when an entity or a name changed.
+  _syncEntityList() {
+    const root = this.shadowRoot;
+    const list = root.querySelector("#all-entities");
+    if (!list || !root.querySelector('input[list="all-entities"]')) return;
+    const order = new Intl.Collator();
+    // The value is the entity id (what gets stored), the label its name
+    const html = Object.values(this._hass?.states || {})
+      .map(e => [e.entity_id, e.attributes.friendly_name || e.entity_id])
+      .sort((a, b) => order.compare(a[1], b[1]))
+      .map(([id, name]) => `<option value="${this._esc(id)}">${this._esc(name)}</option>`).join("");
+    if (list._caHtml === html) return;
+    list._caHtml = html;
+    list.innerHTML = html;
   }
 
   _fullRender() {
@@ -580,6 +598,7 @@ export class PanelCore extends HTMLElement {
     html += `<div data-region="transfer">${this._renderTransfer()}</div>`;
     html += '</div>';
     html += `<div class="toast" role="status"><span class="toast-msg"></span><span class="toast-progress"></span></div>`;
+    html += '<datalist id="all-entities"></datalist>';
 
     root.innerHTML = html;
     this._setupDelegation();

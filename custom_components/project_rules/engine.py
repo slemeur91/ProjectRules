@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, time, timedelta
 from time import monotonic
 from time import time as wall_time
@@ -76,6 +78,14 @@ def _clock(value: Any, default_second: int) -> tuple[int, int, int] | None:
     return clock.hour, clock.minute, clock.second
 
 
+def _offset(condition: Condition) -> int | None:
+    """Minutes before / after a sun event, None when misconfigured."""
+    try:
+        return int(condition.params.get("offset", 0))
+    except (TypeError, ValueError):
+        return None
+
+
 def _local_at(day: datetime, hour: int, minute: int, second: int) -> float:
     """Timestamp of a local clock time on the day of `day`."""
     start = dt_util.start_of_local_day(day)
@@ -87,6 +97,15 @@ def _condition_signature(condition: Condition) -> str:
     return json.dumps(
         [condition.type, condition.params, condition.negate], sort_keys=True, default=str
     )
+
+
+def _stable_owner(rule_id: str) -> str:
+    """Rule id of a duration; the lines of a scenario selection share theirs.
+
+    Their id ends with their place ("@sel:<project>:<index>"): moving a line
+    must not start its duration again.
+    """
+    return rule_id.rpartition(":")[0] if rule_id.startswith("@sel:") else rule_id
 
 
 class RuleEngine:
@@ -112,12 +131,13 @@ class RuleEngine:
         self._condition_errors_logged: set[str] = set()
         # Stability durations: monotonic() since which a condition with
         # for_minutes has been met without interruption, keyed by
-        # (rule id, target, condition index, condition signature). Saved in
-        # the store: a restart does not make them start again.
-        self._stable_since: dict[tuple[str, str, int, str], float] = {}
-        self._stable_seen: dict[tuple[str, str, int, str], float] = {}
+        # (rule id, condition signature) -- neither the targets nor the place
+        # of the condition, which change nothing to it. Saved in the store: a
+        # restart does not make them start again.
+        self._stable_since: dict[tuple[str, str], float] = {}
+        self._stable_seen: dict[tuple[str, str], float] = {}
         # monotonic() at which each running duration is reached
-        self._stable_due: dict[tuple[str, str, int, str], float] = {}
+        self._stable_due: dict[tuple[str, str], float] = {}
         self._stable_purged_at = monotonic()
         # A condition not evaluated for longer than this (rule outside the
         # active scenario, disabled...) may have changed meanwhile: its
@@ -127,6 +147,21 @@ class RuleEngine:
         # entities may not be loaded yet, an unmet condition keeps its
         # running duration until the states have settled.
         self.settling = False
+        # Result of the rules already evaluated in the current cycle (see
+        # one_cycle), None outside a cycle
+        self._cycle_results: dict[str, bool] | None = None
+
+    @contextmanager
+    def one_cycle(self) -> Iterator[None]:
+        """Evaluate each rule once, whatever its number of targets.
+
+        No await inside: the states must not change meanwhile.
+        """
+        self._cycle_results = {}
+        try:
+            yield
+        finally:
+            self._cycle_results = None
 
     def _log_condition_error(self, condition: Condition, err: Exception) -> None:
         """Log a failing condition once with its traceback, then at debug level.
@@ -142,13 +177,14 @@ class RuleEngine:
         self._condition_errors_logged.add(key)
         _LOGGER.error("Error evaluating condition %s: %s", condition.type, err, exc_info=err)
 
-    def forget_targets_except(self, keep: set[str]) -> None:
-        """Drop the stability timers of targets that no longer exist.
+    def forget_missing_rules(self) -> None:
+        """Drop the stability timers of deleted rules: a new one may reuse the id.
 
-        The timers of the scenario selection and of rules without target
-        ("@..." keys) are left to the regular purge.
+        Those of the scenario selection ("@..." keys) are left to the regular
+        purge.
         """
-        for key in [k for k in self._stable_since if k[1] not in keep and not k[1].startswith("@")]:
+        rules = self.storage.rules
+        for key in [k for k in self._stable_since if k[0] not in rules and not k[0].startswith("@")]:
             self._forget_stable(key)
 
     def evaluate(self, target_id: str, *, safety_only: bool = False) -> RuleMatch | None:
@@ -184,7 +220,7 @@ class RuleEngine:
             if not self._rule_active_in_scenario(rule, active_scenario):
                 continue
 
-            if self._evaluate_conditions(rule, target_id):
+            if self._evaluate_conditions(rule):
                 matching_rules.append(rule)
 
         if not matching_rules:
@@ -209,7 +245,7 @@ class RuleEngine:
 
     def selection_matches(self, rule: Rule) -> bool:
         """Whether an automatic scenario selection entry has its conditions met."""
-        return self._evaluate_conditions(rule, "@scenario")
+        return self._evaluate_conditions(rule)
 
     def rule_matches(self, rule: Rule) -> bool:
         """Whether a rule without target is active: in its scenario, conditions met.
@@ -217,9 +253,7 @@ class RuleEngine:
         Such a rule only notifies; the caller checks its enabled flags.
         """
         scenario = self.storage.active_scenario_of(rule.project_id)
-        return self._rule_active_in_scenario(rule, scenario) and self._evaluate_conditions(
-            rule, "@rule"
-        )
+        return self._rule_active_in_scenario(rule, scenario) and self._evaluate_conditions(rule)
 
     # ------------------------------------------------------------------
     # Native Home Assistant conditions
@@ -249,7 +283,7 @@ class RuleEngine:
             wanted = {hac.config_key(c.params.get("config")) for c in conditions}
             for key in list(self._ha_compiled):
                 if key not in wanted:
-                    del self._ha_compiled[key]
+                    self._ha_compiled.pop(key).unload()
                     self._ha_failed_at.pop(key, None)
         for cond in conditions:
             if cond.type != ConditionType.HA_CONDITION:
@@ -290,7 +324,17 @@ class RuleEngine:
             self._ha_failed_at[key] = monotonic()
         else:
             self._ha_failed_at.pop(key, None)
+        # Compiled twice at once (cycle and preview): the first one is released
+        previous = self._ha_compiled.get(key)
         self._ha_compiled[key] = compiled
+        if previous is not None:
+            previous.unload()
+
+    def unload(self) -> None:
+        """Release what the compiled conditions listen to."""
+        for compiled in self._ha_compiled.values():
+            compiled.unload()
+        self._ha_compiled.clear()
 
     def ha_condition_entities(self) -> set[str]:
         """Entities referenced by the compiled Home Assistant conditions."""
@@ -338,7 +382,16 @@ class RuleEngine:
         # ... and not be switched off inside it
         return rule.id not in scenario.rules_disabled
 
-    def _evaluate_conditions(self, rule: Rule, target_id: str) -> bool:
+    def _evaluate_conditions(self, rule: Rule) -> bool:
+        """Whether the conditions of a rule are met (once per cycle, see one_cycle)."""
+        results = self._cycle_results
+        if results is None:
+            return self._combine_conditions(rule)
+        if rule.id not in results:
+            results[rule.id] = self._combine_conditions(rule)
+        return results[rule.id]
+
+    def _combine_conditions(self, rule: Rule) -> bool:
         """Evaluate all conditions of a rule.
 
         Conditions are organised in groups. Inside a group they are combined
@@ -353,10 +406,8 @@ class RuleEngine:
 
         # Evaluate every condition first (no short-circuit) so the
         # hysteresis state of each threshold condition stays current.
-        index = {id(c): i for i, c in enumerate(rule.conditions)}
         evaluated = [
-            (op, [self._evaluate_stable(rule, index.get(id(c), -1), c, target_id) for c in members])
-            for op, members in groups
+            (op, [self._evaluate_stable(rule, c) for c in members]) for op, members in groups
         ]
 
         def group_result(op: str, results: list[bool]) -> bool:
@@ -367,9 +418,7 @@ class RuleEngine:
         group_results = [group_result(op, results) for op, results in evaluated]
         return any(group_results) if rule.condition_operator == "or" else all(group_results)
 
-    def _evaluate_stable(
-        self, rule: Rule, idx: int, condition: Condition, target_id: str
-    ) -> bool:
+    def _evaluate_stable(self, rule: Rule, condition: Condition) -> bool:
         """Evaluate a condition (with NOT), then apply its stability duration.
 
         With for_minutes, the condition only counts once its result has been
@@ -380,7 +429,7 @@ class RuleEngine:
         minutes = condition.for_minutes
         if not minutes:
             return met
-        key = (rule.id, target_id, idx, _condition_signature(condition))
+        key = (_stable_owner(rule.id), _condition_signature(condition))
         now = monotonic()
         self._purge_stable_states(now)
         if not met:
@@ -400,7 +449,7 @@ class RuleEngine:
         self._stable_due[key] = since + minutes * 60
         return now - since >= minutes * 60
 
-    def _forget_stable(self, key: tuple[str, str, int, str]) -> None:
+    def _forget_stable(self, key: tuple[str, str]) -> None:
         self._stable_seen.pop(key, None)
         self._stable_due.pop(key, None)
         if self._stable_since.pop(key, None) is not None:
@@ -419,10 +468,9 @@ class RuleEngine:
     def _persist_stable(self) -> None:
         """Write the start of the running durations (wall clock) into the store."""
         offset = wall_time() - monotonic()
-        self.storage._data[STABLE_SINCE_KEY] = [
+        self.storage.write_state(STABLE_SINCE_KEY, [
             [*key, round(since + offset, 1)] for key, since in self._stable_since.items()
-        ]
-        self.storage.schedule_save()
+        ])
 
     def restore_stable(self) -> None:
         """Resume the durations running before the restart.
@@ -431,16 +479,17 @@ class RuleEngine:
         to have stayed met, which the first evaluations after the startup
         grace period confirm (an unmet condition starts its duration again).
         """
-        stored = self.storage._data.get(STABLE_SINCE_KEY)
+        stored = self.storage.read_state(STABLE_SINCE_KEY, list) or []
         now, offset = monotonic(), wall_time() - monotonic()
-        for item in stored if isinstance(stored, list) else []:
+        for item in stored:
             try:
-                rule_id, target_id, idx, signature, since = item
-                key = (str(rule_id), str(target_id), int(idx), str(signature))
+                # Until 0.1.11: [rule id, target, condition index, signature, since]
+                rule_id, *_old, signature, since = item
+                key = (_stable_owner(str(rule_id)), str(signature))
                 start = float(since) - offset
             except (TypeError, ValueError):
                 continue  # damaged entry: that duration starts again
-            self._stable_since[key] = min(start, now)
+            self._stable_since[key] = min(start, now, self._stable_since.get(key, now))
             self._stable_seen[key] = now
 
     def _purge_stable_states(self, now: float) -> None:
@@ -636,7 +685,9 @@ class RuleEngine:
                     ConditionType.TIME_AFTER_SUNSET, project_id,
                 )
             case ConditionType.TIME_AFTER_SUNSET:
-                return self._eval_time_after_sunset(condition)
+                return self._eval_time_after_evening_event(
+                    condition, get_sunset_time, get_sunrise_time, SUN_EVENT_SUNSET
+                )
             case ConditionType.TIME_BEFORE_SUNRISE:
                 return self._eval_time_before_morning_event(
                     condition, get_sunrise_time, get_sunset_time
@@ -656,7 +707,9 @@ class RuleEngine:
                     condition, get_dawn_time, get_dusk_time
                 )
             case ConditionType.TIME_AFTER_DUSK:
-                return self._eval_time_after_dusk(condition)
+                return self._eval_time_after_evening_event(
+                    condition, get_dusk_time, get_dawn_time, SUN_EVENT_DUSK
+                )
             case ConditionType.TIME_BEFORE_DUSK:
                 return self._eval_time_before_evening_event(
                     condition, get_dusk_time, get_dawn_time,
@@ -752,11 +805,7 @@ class RuleEngine:
         event_time = event_fn(self.hass)
         if event_time is None:
             return None
-        try:
-            offset = int(condition.params.get("offset", 0))
-        except (ValueError, TypeError):
-            offset = 0
-        target = dt_util.as_local(dt_util.utc_from_timestamp(event_time + offset * 60))
+        target = dt_util.as_local(dt_util.utc_from_timestamp(event_time + (_offset(condition) or 0) * 60))
         return target.strftime("%H:%M")
 
     def _read_state(self, entity_id: str | None) -> str | None:
@@ -918,10 +967,9 @@ class RuleEngine:
                     if end:  # the end second is included: false right after it
                         candidates.append(_local_at(day, *end))
             elif cond.type in _SUN_TIME_TYPES:
-                try:
-                    offsets.add(int(cond.params.get("offset", 0)))
-                except (TypeError, ValueError):
-                    continue
+                offset = _offset(cond)
+                if offset is not None:
+                    offsets.add(offset)
         if offsets:
             offsets.add(0)
             for event in _SUN_EVENTS:
@@ -955,60 +1003,42 @@ class RuleEngine:
         else:
             return now >= start_time or now <= end_time
 
+    def _sun_moment(self, condition: Condition, event_fn) -> float | None:
+        """Today's sun event + offset (timestamp), None when unknown or misconfigured."""
+        offset, event_time = _offset(condition), event_fn(self.hass)
+        return None if offset is None or event_time is None else event_time + offset * 60
+
     def _eval_time_after_sun_event(self, condition: Condition, event_fn) -> bool:
-        """Evaluate time after sunrise/sunset with offset."""
-        try:
-            offset_minutes = int(condition.params.get("offset", 0))
-        except (ValueError, TypeError):
-            return False
+        """Whether today's sun event + offset has passed."""
+        moment = self._sun_moment(condition, event_fn)
+        return moment is not None and dt_util.now().timestamp() >= moment
 
-        event_time = event_fn(self.hass)
-        if event_time is None:
-            return False
+    def _eval_time_before_sun_event(self, condition: Condition, event_fn) -> bool:
+        """Whether today's sun event + offset is still to come.
 
-        target_time = event_time + (offset_minutes * 60)
-        return dt_util.now().timestamp() >= target_time
-
-    def _eval_time_after_sunset(self, condition: Condition) -> bool:
-        """Evaluate time_after_sunset: true from (sunset + offset) until sunrise.
-
-        Comparing against today's sunset only made the condition turn false
-        at midnight, so a night rule stopped matching (and a lower-priority
-        rule could take over) in the middle of the night. After midnight the
-        condition now stays true until today's sunrise as long as yesterday's
-        sunset + offset has passed.
+        Offset -60 of time_before_sunset means "until 60 min before sunset".
         """
-        if self._eval_time_after_sun_event(condition, get_sunset_time):
-            return True
-        try:
-            offset_minutes = int(condition.params.get("offset", 0))
-        except (ValueError, TypeError):
-            return False
-        sunrise = get_sunrise_time(self.hass)
-        yesterday_sunset = get_sun_event_time(self.hass, SUN_EVENT_SUNSET, -1)
-        if sunrise is None or yesterday_sunset is None:
-            return False
-        now = dt_util.now().timestamp()
-        return yesterday_sunset + offset_minutes * 60 <= now < sunrise
+        moment = self._sun_moment(condition, event_fn)
+        return moment is not None and dt_util.now().timestamp() < moment
 
-    def _eval_time_after_dusk(self, condition: Condition) -> bool:
-        """Evaluate time_after_dusk: true from (dusk + offset) until dawn.
+    def _eval_time_after_evening_event(
+        self, condition: Condition, evening_fn, morning_fn, event: str
+    ) -> bool:
+        """time_after_sunset / time_after_dusk: from (event + offset) until the morning event.
 
-        Same night-spanning semantics as time_after_sunset: after midnight it
-        stays true until today's dawn when yesterday's dusk + offset passed.
+        Comparing against today's evening event only made the condition turn
+        false at midnight, so a night rule stopped matching (and a
+        lower-priority rule could take over) in the middle of the night. After
+        midnight it stays true until today's sunrise / dawn as long as
+        yesterday's event (sunset / dusk) + offset has passed.
         """
-        if self._eval_time_after_sun_event(condition, get_dusk_time):
+        if self._eval_time_after_sun_event(condition, evening_fn):
             return True
-        try:
-            offset_minutes = int(condition.params.get("offset", 0))
-        except (ValueError, TypeError):
+        offset = _offset(condition)
+        morning, yesterday = morning_fn(self.hass), get_sun_event_time(self.hass, event, -1)
+        if offset is None or morning is None or yesterday is None:
             return False
-        dawn = get_dawn_time(self.hass)
-        yesterday_dusk = get_sun_event_time(self.hass, SUN_EVENT_DUSK, -1)
-        if dawn is None or yesterday_dusk is None:
-            return False
-        now = dt_util.now().timestamp()
-        return yesterday_dusk + offset_minutes * 60 <= now < dawn
+        return yesterday + offset * 60 <= dt_util.now().timestamp() < morning
 
     def _eval_time_before_morning_event(
         self, condition: Condition, morning_fn, evening_fn
@@ -1019,10 +1049,8 @@ class RuleEngine:
         event (sunset / dusk) until the next morning event + offset, not only
         between midnight and the morning event.
         """
-        try:
-            int(condition.params.get("offset", 0))
-        except (ValueError, TypeError):
-            return False  # misconfigured offset: never met, also in the evening
+        if _offset(condition) is None:
+            return False  # misconfigured: never met, also in the evening
         if self._eval_time_before_sun_event(condition, morning_fn):
             return True
         evening = evening_fn(self.hass)
@@ -1041,13 +1069,10 @@ class RuleEngine:
         for rule in self.storage.rules.values():
             if not rule.enabled or rule.project_id != project_id:
                 continue
-            for cond in rule.conditions:
-                if cond.type != condition_type:
-                    continue
-                try:
-                    offsets.append(int(cond.params.get("offset", 0)))
-                except (TypeError, ValueError):
-                    continue
+            offsets += [
+                offset for cond in rule.conditions
+                if cond.type == condition_type and (offset := _offset(cond)) is not None
+            ]
         return offsets
 
     def _eval_time_after_morning_event(
@@ -1099,25 +1124,6 @@ class RuleEngine:
             return False
         lead = -min([0, *self._configured_offsets(night_type, project_id)])
         return dt_util.now().timestamp() >= morning - lead * 60
-
-    def _eval_time_before_sun_event(self, condition: Condition, event_fn) -> bool:
-        """Evaluate time before sunrise/sunset with offset.
-
-        Returns True while current time is strictly before the (event + offset)
-        moment. Mirrors _eval_time_after_sun_event so that
-        time_before_sunset offset=-60 means "until 60 min before sunset".
-        """
-        try:
-            offset_minutes = int(condition.params.get("offset", 0))
-        except (ValueError, TypeError):
-            return False
-
-        event_time = event_fn(self.hass)
-        if event_time is None:
-            return False
-
-        target_time = event_time + (offset_minutes * 60)
-        return dt_util.now().timestamp() < target_time
 
     def _eval_state_is(self, condition: Condition) -> bool:
         """Evaluate state_is condition."""

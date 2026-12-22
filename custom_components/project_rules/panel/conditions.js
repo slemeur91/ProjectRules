@@ -419,27 +419,16 @@ export const ConditionsMixin = (Base) => class extends Base {
 
   // Entity picker for rule conditions (state_is). Not domain-restricted: any
   // entity can be checked. A plain <select> grows unsearchably long, so this
-  // is a text input backed by a <datalist> -- typing filters suggestions by
-  // friendly name or entity id, and free text stays allowed (entities that are
-  // not loaded yet, future entities).
+  // is a text input backed by a <datalist> (see _syncEntityList) -- typing
+  // filters suggestions by friendly name or entity id, and free text stays
+  // allowed (entities that are not loaded yet, future entities).
   _renderCondEntitySelect(rule, idx, key, currentValue) {
     const attrs = `data-action="cond-param" data-rule="${this._esc(rule.id)}" data-idx="${idx}" data-key="${this._esc(key)}"`;
     const cur = currentValue || "";
     if (!this._hass || !this._hass.states) {
       return `<input type="text" value="${this._esc(String(cur))}" ${attrs}>`;
     }
-    const listId = `ca-ent-${this._esc(rule.id)}-${idx}`;
-    const entities = Object.values(this._hass.states)
-      .sort((a, b) => (a.attributes.friendly_name || a.entity_id).localeCompare(b.attributes.friendly_name || b.entity_id));
-    let html = `<span class="entity-field"><input type="text" list="${listId}" value="${this._esc(String(cur))}" placeholder="${this._t("param_entity_search")}" autocomplete="off" data-entity-hint ${attrs}>${this._entityHint(cur)}</span>`;
-    html += `<datalist id="${listId}">`;
-    for (const e of entities) {
-      const name = e.attributes.friendly_name || e.entity_id;
-      // value is the entity id (what gets stored); label shows the friendly name
-      html += `<option value="${this._esc(e.entity_id)}">${this._esc(name)}</option>`;
-    }
-    html += "</datalist>";
-    return html;
+    return `<span class="entity-field"><input type="text" list="all-entities" value="${this._esc(String(cur))}" placeholder="${this._t("param_entity_search")}" autocomplete="off" data-entity-hint ${attrs}>${this._entityHint(cur)}</span>`;
   }
 
   /* ---------- Rule editor: live condition preview ---------- */

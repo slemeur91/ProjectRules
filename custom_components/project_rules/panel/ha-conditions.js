@@ -323,15 +323,7 @@ export const HaConditionsMixin = (Base) => class extends Base {
     if (!this._hass || !this._hass.states) {
       return `<input type="text" value="${this._esc(value || "")}" ${attrs}>`;
     }
-    const listId = `ca-ha-ent-${this._esc(rule.id)}-${idx}`;
-    const entities = Object.values(this._hass.states)
-      .sort((a, b) => (a.attributes.friendly_name || a.entity_id).localeCompare(b.attributes.friendly_name || b.entity_id));
-    let html = `<input type="text" list="${listId}" value="${this._esc(value || "")}" placeholder="${this._t("param_entity_search")}" autocomplete="off" ${attrs}>`;
-    html += `<datalist id="${listId}">`;
-    for (const e of entities) {
-      html += `<option value="${this._esc(e.entity_id)}">${this._esc(e.attributes.friendly_name || e.entity_id)}</option>`;
-    }
-    return html + "</datalist>";
+    return `<input type="text" list="all-entities" value="${this._esc(value || "")}" placeholder="${this._t("param_entity_search")}" autocomplete="off" ${attrs}>`;
   }
 
   _renderHaStatus(ruleId, idx, formModel) {
@@ -384,6 +376,7 @@ export const HaConditionsMixin = (Base) => class extends Base {
     const tmp = document.createElement("div");
     tmp.innerHTML = this._renderConditionCard(rule, idx);
     card.replaceWith(tmp.firstElementChild);
+    this._syncEntityList(); // the form may be the first to need it
     this._refreshCondPreview();
   }
 

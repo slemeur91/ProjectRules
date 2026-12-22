@@ -112,12 +112,11 @@ _SHOW_EXPECTED = frozenset({"paused", "failed", "unconfirmed"})
 
 
 def _build_config_response(
-    storage: RulesStorage, coordinator: RulesCoordinator | None = None,
+    storage: RulesStorage, coordinator: RulesCoordinator
 ) -> dict[str, Any]:
     """Build full config response dict from storage."""
-    version = getattr(coordinator, "version", None)
     result: dict[str, Any] = {
-        "version": version if isinstance(version, str) else "0",
+        "version": coordinator.version,
         "enabled": storage.enabled,
         "rules": {k: v.to_dict() for k, v in storage.rules.items()},
         "scenarios": {k: v.to_dict() for k, v in storage.scenarios.items()},
@@ -128,29 +127,26 @@ def _build_config_response(
         "targets": dict(storage.targets),
         "settings": {key: getattr(storage, key) for key in GLOBAL_SETTING_KEYS},
     }
-    if coordinator:
-        # Validation status of native HA conditions: {rule_id: {idx: status}}
-        status: dict[str, dict[str, Any]] = {}
-        engine = getattr(coordinator, "engine", None)
-        if engine is not None:
-            # Rules, and the automatic scenario selection entries ("@sel:...")
-            for rule in [*storage.rules.values(), *storage.selection_rules()]:
-                for idx, cond in enumerate(rule.conditions):
-                    if cond.type == ConditionType.HA_CONDITION:
-                        status.setdefault(rule.id, {})[str(idx)] = engine.ha_condition_status(cond)
-        result["condition_status"] = status
-        result["active_rules"] = coordinator.get_active_rules()
-        live_targets: dict[str, Any] = {}
-        for target_id, live in coordinator.get_live_targets().items():
-            command = coordinator.executor.status(target_id)
-            item = {**live, "command": command}
-            if command and command.get("status") in _SHOW_EXPECTED:
-                # What the winner asks, where the target differs
-                item["expected"] = coordinator.executor.wrong_values(target_id, live.get("rule_id"))
-            live_targets[target_id] = item
-        result["live_targets"] = live_targets
-        for project_id, project in result["projects"].items():
-            project["scenario_since"] = coordinator.scenario_since(project_id)
+    # Validation status of native HA conditions: {rule_id: {idx: status}}
+    status: dict[str, dict[str, Any]] = {}
+    # Rules, and the automatic scenario selection entries ("@sel:...")
+    for rule in [*storage.rules.values(), *storage.selection_rules()]:
+        for idx, cond in enumerate(rule.conditions):
+            if cond.type == ConditionType.HA_CONDITION:
+                status.setdefault(rule.id, {})[str(idx)] = coordinator.engine.ha_condition_status(cond)
+    result["condition_status"] = status
+    result["active_rules"] = coordinator.get_active_rules()
+    live_targets: dict[str, Any] = {}
+    for target_id, live in coordinator.get_live_targets().items():
+        command = coordinator.executor.status(target_id)
+        item = {**live, "command": command}
+        if command and command.get("status") in _SHOW_EXPECTED:
+            # What the winner asks, where the target differs
+            item["expected"] = coordinator.executor.wrong_values(target_id, live.get("rule_id"))
+        live_targets[target_id] = item
+    result["live_targets"] = live_targets
+    for project_id, project in result["projects"].items():
+        project["scenario_since"] = coordinator.scenario_since(project_id)
     return result
 
 
@@ -371,7 +367,7 @@ async def ws_project_update(
     if selection_changed:
         # The selection chooses again (also over a scenario chosen by hand)
         storage.forget_scenario_choice(project_id)
-        await _async_prepare_ha_conditions(coordinator)
+        await coordinator.engine.async_prepare_ha_conditions()
         coordinator.refresh_state_tracking()
     coordinator.async_sync_entities()
     await coordinator.async_refresh()
@@ -553,7 +549,7 @@ async def ws_rule_add(
         await storage.async_add_rule(rule, save=False)
         storage.renumber_priorities([*order, rule.id])
         await storage.async_save()
-    await _async_prepare_ha_conditions(coordinator)
+    await coordinator.engine.async_prepare_ha_conditions()
     coordinator.refresh_state_tracking()
     await coordinator.async_request_refresh()
     connection.send_result(msg["id"], _build_config_response(storage, coordinator))
@@ -649,7 +645,7 @@ async def ws_rule_update(
         await storage.async_add_rule(updated, save=False)
         storage.renumber_priorities(storage.rule_order(updated.project_id))
         await storage.async_save()
-    await _async_prepare_ha_conditions(coordinator)
+    await coordinator.engine.async_prepare_ha_conditions()
     coordinator.refresh_state_tracking()
     await coordinator.async_request_refresh()
     response = _build_config_response(storage, coordinator)
@@ -691,16 +687,14 @@ async def ws_rule_reorder(
     Top of the list wins over bottom. Each project has its own order.
     """
     rule_ids: list[str] = list(dict.fromkeys(msg["rule_ids"]))  # drop duplicates
-    rules_data = storage._data.get("rules", {})
-
-    unknown = _missing_ids(rule_ids, rules_data)
+    unknown = _missing_ids(rule_ids, storage.rules)
     if unknown:
         connection.send_error(
             msg["id"], "not_found", f"Unknown rule(s): {', '.join(unknown)}"
         )
         return
 
-    projects = {rules_data[rid]["project_id"] for rid in rule_ids}
+    projects = {storage.rules[rid].project_id for rid in rule_ids}
     if len(projects) > 1:
         connection.send_error(
             msg["id"], "several_projects", "The rules belong to several projects"
@@ -713,7 +707,6 @@ async def ws_rule_reorder(
         rest = [rid for rid in storage.rule_order(project_id) if rid not in rule_ids]
         storage.renumber_priorities([*rule_ids, *rest])
 
-    storage._invalidate_cache()
     await storage.async_save()
     await coordinator.async_request_refresh()
     connection.send_result(msg["id"], _build_config_response(storage, coordinator))
@@ -726,9 +719,30 @@ _RULE_NAME = vol.All(str, vol.Length(min=1, max=RULE_NAME_MAX))
 _NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=100))
 
 
+# What rule/add and rule/update both accept, besides the name
+_RULE_FIELDS: dict[Any, Any] = {
+    vol.Optional("enabled"): bool,
+    vol.Optional("priority"): int,
+    vol.Optional("condition_operator"): vol.In(["and", "or"]),
+    vol.Optional("group_operators"): vol.All(
+        [vol.In(["and", "or"])], vol.Length(max=MAX_CONDITION_GROUPS)
+    ),
+    vol.Optional("conditions"): list,
+    vol.Optional("scenario_ids"): [str],
+    vol.Optional("independent"): bool,
+    vol.Optional("safety"): bool,
+    vol.Optional("no_action"): bool,
+    vol.Optional("manual_rearm"): bool,
+    vol.Optional("actions"): list,
+    vol.Optional("hold_ids"): list,
+    # A single mapping: former format
+    vol.Optional("notify"): vol.Any(None, dict, [dict]),
+}
+
+
 def _copy_name(base: str, rules: dict[str, Any]) -> str:
     """base, or base plus " 2", " 3"... when a rule already has that name."""
-    taken = {getattr(rule, "name", None) for rule in rules.values()}
+    taken = {rule.name for rule in rules.values()}
     if base not in taken:
         return base
     counter = 2
@@ -760,7 +774,7 @@ async def ws_rule_duplicate(
     name = _copy_name(base, storage.rules_of(original.project_id))
     new_id = _unique_id(scoped_id(original.project_id, _sanitize_id(name)), storage.rules)
     await storage.async_duplicate_rule(rule_id, new_id, name)
-    await _async_prepare_ha_conditions(coordinator)
+    await coordinator.engine.async_prepare_ha_conditions()
     coordinator.refresh_state_tracking()
     await coordinator.async_request_refresh()
     response = _build_config_response(storage, coordinator)
@@ -785,23 +799,9 @@ async def ws_rule_preview_conditions(
     if errors:
         connection.send_error(msg["id"], "invalid_conditions", "; ".join(errors))
         return
-    await _async_prepare_ha_conditions(coordinator, conditions)
+    await coordinator.engine.async_prepare_ha_conditions(conditions)
     results = [coordinator.engine.preview_condition(c, msg.get("project_id")) for c in conditions]
     connection.send_result(msg["id"], {"results": results})
-
-
-async def _async_prepare_ha_conditions(
-    coordinator: RulesCoordinator, conditions: list[Condition] | None = None
-) -> None:
-    """Compile native HA conditions so their status/preview is current."""
-    engine = getattr(coordinator, "engine", None)
-    prepare = getattr(engine, "async_prepare_ha_conditions", None)
-    if prepare is None:
-        return
-    try:
-        await prepare(conditions)
-    except TypeError:
-        pass  # mocked engine in tests
 
 
 async def ws_condition_validate(
@@ -848,13 +848,17 @@ async def ws_condition_validate(
 
     compiled = await hac.async_compile(hass, config)
     entities = sorted(compiled.entities)
+    valid = compiled.valid
+    matched = hac.evaluate(hass, compiled) if valid else None
+    # Only for this answer: the rules compile their own
+    compiled.unload()
     response.update(
-        valid=compiled.valid,
+        valid=valid,
         error=compiled.error,
         error_code=compiled.error_code,
         entities=entities,
         unknown_entities=[e for e in entities if hass.states.get(e) is None],
-        matched=hac.evaluate(hass, compiled) if compiled.valid else None,
+        matched=matched,
     )
     connection.send_result(msg["id"], response)
 
@@ -1206,22 +1210,7 @@ def async_setup_api(
             {
                 vol.Required("project_id"): str,
                 vol.Required("name"): _RULE_NAME,
-                vol.Optional("enabled"): bool,
-                vol.Optional("priority"): int,
-                vol.Optional("condition_operator"): vol.In(["and", "or"]),
-                vol.Optional("group_operators"): vol.All(
-                    [vol.In(["and", "or"])], vol.Length(max=MAX_CONDITION_GROUPS)
-                ),
-                vol.Optional("conditions"): list,
-                vol.Optional("scenario_ids"): [str],
-                vol.Optional("independent"): bool,
-                vol.Optional("safety"): bool,
-                vol.Optional("no_action"): bool,
-                vol.Optional("manual_rearm"): bool,
-                vol.Optional("actions"): list,
-                vol.Optional("hold_ids"): list,
-                # A single mapping: former format
-                vol.Optional("notify"): vol.Any(None, dict, [dict]),
+                **_RULE_FIELDS,
             },
         ),
         (
@@ -1230,22 +1219,7 @@ def async_setup_api(
             {
                 vol.Required("rule_id"): str,
                 vol.Optional("name"): _RULE_NAME,
-                vol.Optional("enabled"): bool,
-                vol.Optional("priority"): int,
-                vol.Optional("condition_operator"): vol.In(["and", "or"]),
-                vol.Optional("group_operators"): vol.All(
-                    [vol.In(["and", "or"])], vol.Length(max=MAX_CONDITION_GROUPS)
-                ),
-                vol.Optional("conditions"): list,
-                vol.Optional("scenario_ids"): [str],
-                vol.Optional("independent"): bool,
-                vol.Optional("safety"): bool,
-                vol.Optional("no_action"): bool,
-                vol.Optional("manual_rearm"): bool,
-                vol.Optional("actions"): list,
-                vol.Optional("hold_ids"): list,
-                # A single mapping: former format
-                vol.Optional("notify"): vol.Any(None, dict, [dict]),
+                **_RULE_FIELDS,
             },
         ),
         (
@@ -1387,9 +1361,7 @@ def async_setup_api(
                 # After the entry was unloaded (and not set up again, which
                 # re-registers these commands) the bound storage/coordinator
                 # are dead: refuse instead of mutating and saving them.
-                entry = getattr(coordinator, "config_entry", None)
-                state = getattr(entry, "state", None)
-                if isinstance(state, ConfigEntryState) and state is not ConfigEntryState.LOADED:
+                if coordinator.config_entry.state is not ConfigEntryState.LOADED:
                     connection.send_error(
                         msg["id"], "not_loaded", f"{NAME} is not loaded"
                     )

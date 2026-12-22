@@ -87,7 +87,7 @@ class TestEvaluation:
     )
     def test_or_groups_joined_by_and(self, engine, states, target_id, on, expected) -> None:
         states.update({e: ("on" if e in on else "off") for e in "abcd"})
-        assert engine._evaluate_conditions(self._or_and_or(), target_id) is expected
+        assert engine._evaluate_conditions(self._or_and_or()) is expected
 
     @pytest.mark.parametrize(
         ("on", "expected"),
@@ -96,7 +96,7 @@ class TestEvaluation:
     def test_and_groups_joined_by_or(self, engine, states, target_id, on, expected) -> None:
         states.update({e: ("on" if e in on else "off") for e in "abcd"})
         rule = self._or_and_or(between="or", inner="and")
-        assert engine._evaluate_conditions(rule, target_id) is expected
+        assert engine._evaluate_conditions(rule) is expected
 
     def test_single_group_ignores_between_operator(self, engine, states, target_id) -> None:
         states.update({"a": "on", "b": "off"})
@@ -105,38 +105,38 @@ class TestEvaluation:
             id="r", name="R", condition_operator="and", group_operators=["or"],
             conditions=[_state("a"), _state("b")],
         )
-        assert engine._evaluate_conditions(rule, target_id) is True
+        assert engine._evaluate_conditions(rule) is True
 
 
 class TestNegate:
     def test_negated_condition(self, engine, states, target_id) -> None:
         states["a"] = "off"
         rule = Rule(project_id="p", id="r", name="R", conditions=[_state("a", negate=True)])
-        assert engine._evaluate_conditions(rule, target_id) is True
+        assert engine._evaluate_conditions(rule) is True
         states["a"] = "on"
-        assert engine._evaluate_conditions(rule, target_id) is False
+        assert engine._evaluate_conditions(rule) is False
 
     def test_negated_unavailable_entity_is_not_met(self, engine, states, target_id) -> None:
         rule = Rule(project_id="p", id="r", name="R", conditions=[_state("missing", negate=True)])
-        assert engine._evaluate_conditions(rule, target_id) is False
+        assert engine._evaluate_conditions(rule) is False
 
     def test_negated_weather_without_entity_is_not_met(self, engine, mock_storage, states, target_id) -> None:
         mock_storage.weather_entity = "weather.home"
         cond = Condition(type=ConditionType.WEATHER_IS, params={"weather": ["rainy"]}, negate=True)
         rule = Rule(project_id="p", id="r", name="R", conditions=[cond])
-        assert engine._evaluate_conditions(rule, target_id) is False
+        assert engine._evaluate_conditions(rule) is False
         states["weather.home"] = "sunny"
-        assert engine._evaluate_conditions(rule, target_id) is True
+        assert engine._evaluate_conditions(rule) is True
         states["weather.home"] = "rainy"
-        assert engine._evaluate_conditions(rule, target_id) is False
+        assert engine._evaluate_conditions(rule) is False
 
     def test_negated_time_condition(self, engine, target_id) -> None:
         cond = Condition(type=ConditionType.DAY_OF_WEEK, params={"days": ["mon"]}, negate=True)
         rule = Rule(project_id="p", id="r", name="R", conditions=[cond])
         with patch.object(engine, "_eval_day_of_week", return_value=True):
-            assert engine._evaluate_conditions(rule, target_id) is False
+            assert engine._evaluate_conditions(rule) is False
         with patch.object(engine, "_eval_day_of_week", return_value=False):
-            assert engine._evaluate_conditions(rule, target_id) is True
+            assert engine._evaluate_conditions(rule) is True
 
     def test_preview_applies_negation(self, engine, states) -> None:
         states["a"] = "off"

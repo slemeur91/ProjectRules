@@ -7,6 +7,11 @@ export const LogMixin = (Base) => class extends Base {
     if (this._logProject && !(this._config.projects || {})[this._logProject]) {
       this._logProject = null;
       this._logEntries = null;
+      this._logFailed = false;
+    }
+    if (this._logFailed) {
+      return `<div class="state-msg"><div>${this._esc(this._t("log_load_error"))}</div>
+        <button class="btn btn-primary mt-16" data-action="log-retry">${this._esc(this._t("retry"))}</button></div>`;
     }
     if (this._logEntries === null) {
       this._loadLog();
@@ -118,7 +123,8 @@ export const LogMixin = (Base) => class extends Base {
       const result = await this._ws("project_rules/log", msg);
       entries = result.entries || [];
     } catch (e) {
-      entries = [];
+      console.error(e);
+      entries = null;
     }
     // Stale response (filter changed, log cleared or newer request): drop it
     if (seq !== this._logSeq) return;
@@ -126,6 +132,8 @@ export const LogMixin = (Base) => class extends Base {
     this._logLoadingProject = undefined;
     if ((this._logProject || null) !== project) return;
     this._logEntries = entries;
+    // Shown as such: an empty log would be misleading
+    this._logFailed = entries === null;
     this._render();
   }
 };

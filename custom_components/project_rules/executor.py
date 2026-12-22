@@ -195,21 +195,19 @@ class CommandExecutor:
 
     def restore(self) -> None:
         """Load the winners handled before the restart."""
-        stored = self._storage._data.get(HANDLED_RULES_KEY)
-        self._baseline = not isinstance(stored, dict)
-        self._handled = {} if self._baseline else {
-            target_id: rule_id for target_id, rule_id in stored.items()
+        stored = self._storage.read_state(HANDLED_RULES_KEY, dict)
+        self._baseline = stored is None
+        self._handled = {
+            target_id: rule_id for target_id, rule_id in (stored or {}).items()
             if rule_id is None or isinstance(rule_id, str)
         }
         self._winners = dict(self._handled)
-        stored = self._storage._data.get(BASELINE_PROJECTS_KEY)
         self._baseline_projects = {
-            p for p in (stored if isinstance(stored, list) else []) if isinstance(p, str)
+            p for p in self._storage.read_state(BASELINE_PROJECTS_KEY, list) or [] if isinstance(p, str)
         }
-        stored = self._storage._data.get(PAUSED_TARGETS_KEY)
-        for target_id, pause in (stored if isinstance(stored, dict) else {}).items():
+        for target_id, pause in (self._storage.read_state(PAUSED_TARGETS_KEY, dict) or {}).items():
             if isinstance(pause, dict) and isinstance(pause.get("rule_id"), str):
-                self._paused[target_id] = pause
+                self._paused[target_id] = dict(pause)
                 self._track(target_id)
                 self._schedule_pause_end(target_id)
 
@@ -217,9 +215,7 @@ class CommandExecutor:
         """Write the handled winners into the store (debounced save)."""
         if self._baseline:
             return  # written by end_cycle()
-        if self._storage._data.get(HANDLED_RULES_KEY) != self._handled:
-            self._storage._data[HANDLED_RULES_KEY] = dict(self._handled)
-            self._storage.schedule_save()
+        self._storage.write_state(HANDLED_RULES_KEY, dict(self._handled))
 
     def _set_handled(self, target_id: str, rule_id: str | None) -> None:
         self._handled[target_id] = rule_id
@@ -339,7 +335,7 @@ class CommandExecutor:
         for unsub in self._state_unsubs.values():
             unsub()
         self._state_unsubs.clear()
-        self._storage._data.pop(PAUSED_TARGETS_KEY, None)
+        self._storage.write_state(PAUSED_TARGETS_KEY, None)
         self._baseline = True
 
     @callback
@@ -351,7 +347,7 @@ class CommandExecutor:
         """
         self._forget_targets(target_ids)
         self._baseline_projects |= project_ids
-        self._storage._data[BASELINE_PROJECTS_KEY] = sorted(self._baseline_projects)
+        self._storage.write_state(BASELINE_PROJECTS_KEY, sorted(self._baseline_projects))
 
     @callback
     def suspend(self) -> None:
@@ -475,8 +471,7 @@ class CommandExecutor:
             self._persist()
         if self._baseline_projects:
             self._baseline_projects.clear()
-            self._storage._data.pop(BASELINE_PROJECTS_KEY, None)
-            self._storage.schedule_save()
+            self._storage.write_state(BASELINE_PROJECTS_KEY, None)
 
     @callback
     def execute(self, target_id: str, rule_id: str) -> None:
@@ -786,10 +781,9 @@ class CommandExecutor:
             cancel()
 
     def _persist_pauses(self) -> None:
-        self._storage._data[PAUSED_TARGETS_KEY] = {
-            target_id: dict(pause) for target_id, pause in self._paused.items()
-        }
-        self._storage.schedule_save()
+        self._storage.write_state(
+            PAUSED_TARGETS_KEY, {target_id: dict(pause) for target_id, pause in self._paused.items()}
+        )
 
     @staticmethod
     def _describe(state: State | None, wrong: list[Check]) -> str:

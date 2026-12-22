@@ -128,13 +128,13 @@ class TestStabilityDeadline:
         engine.stable_max_gap = 10**6  # one evaluation per step below
         start = _at("2026-12-04T10:00:00")
         with patch.object(engine, "_evaluate_final", return_value=True):
-            assert engine._evaluate_conditions(rule, TARGET) is False
+            assert engine._evaluate_conditions(rule) is False
             assert _next(engine, start) == _at("2026-12-04T10:10:00")
             # 4 min later: still 6 min to go
             clock[0] += 240
             assert _next(engine, _at("2026-12-04T10:04:00")) == _at("2026-12-04T10:10:00")
             clock[0] += 360
-            assert engine._evaluate_conditions(rule, TARGET) is True
+            assert engine._evaluate_conditions(rule) is True
         # Reached: nothing left to wait for but midnight
         assert _next(engine, _at("2026-12-04T10:10:00")) == _at("2026-12-05T00:00:00")
 
@@ -143,17 +143,18 @@ class TestStabilityDeadline:
         engine = _engine(hass, rule)
         final = MagicMock(return_value=True)
         with patch.object(engine, "_evaluate_final", final):
-            engine._evaluate_conditions(rule, TARGET)
+            engine._evaluate_conditions(rule)
             final.return_value = False
-            assert engine._evaluate_conditions(rule, TARGET) is False
+            assert engine._evaluate_conditions(rule) is False
         assert _next(engine, _at("2026-12-04T10:00:00")) == _at("2026-12-05T00:00:00")
 
-    def test_removed_target_is_dropped(self, hass, clock) -> None:
+    def test_deleted_rule_is_dropped(self, hass, clock) -> None:
         rule = _rule("r", _weather(10))
         engine = _engine(hass, rule)
         with patch.object(engine, "_evaluate_final", return_value=True):
-            engine._evaluate_conditions(rule, TARGET)
-        engine.forget_targets_except(set())
+            engine._evaluate_conditions(rule)
+        engine.storage.rules = {}
+        engine.forget_missing_rules()
         assert _next(engine, _at("2026-12-04T10:00:00")) == _at("2026-12-05T00:00:00")
 
 

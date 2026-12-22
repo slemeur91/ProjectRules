@@ -119,6 +119,8 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         # Home Assistant is shutting down: integrations disconnect and report
         # false states (a media player "off"), so nothing is evaluated
         self._ha_stopping: bool = False
+        # The entry is being unloaded, or Home Assistant stopped
+        self._closing: bool = False
         self._last_matching_rules: dict[str, str | None] = {}
         # Active scenario of each project at the previous update
         self._last_scenarios: dict[str, str | None] = {}
@@ -153,6 +155,9 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         self._unsub_ha_stop = None  # fired once: nothing left to remove
         self._ha_stopping = True
         self.executor.suspend()
+        self._closing = True
+        # Not a background task: Home Assistant waits for it before stopping
+        self.hass.async_create_task(self.target_notices.async_flush(), f"{DOMAIN}_flush")
         _LOGGER.info("Home Assistant is stopping: rule evaluation suspended")
         self._log(LOG_EVENT_STATUS, None, "Home Assistant stopping: rule evaluation suspended",
                   {"key": "ha_stopping"})
@@ -218,12 +223,9 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         targets = set(self.storage.target_ids)
         for target_id in set(self._last_matching_rules) - targets:
             self._last_matching_rules.pop(target_id)
-        since = self.storage._data.get(RULE_SINCE_KEY)
-        if isinstance(since, dict) and set(since) - targets:
-            for target_id in set(since) - targets:
-                since.pop(target_id)
-            self.storage.schedule_save()
-        self.engine.forget_targets_except(targets)
+        since = self.storage.read_state(RULE_SINCE_KEY, dict) or {}
+        self.storage.write_state(RULE_SINCE_KEY, {t: entry for t, entry in since.items() if t in targets} or None)
+        self.engine.forget_missing_rules()
         self._forget_latches_except(targets)
         self.executor.forget_targets_except(targets)
         self._setup_state_tracking()
@@ -247,7 +249,8 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         self, coro: Coroutine[Any, Any, None], name: str
     ) -> asyncio.Task[None]:
         """Run a coroutine in the background, until the entry is unloaded."""
-        if self.config_entry is None:
+        # Closing: the tasks of the entry are cancelled, those awaited here are not
+        if self.config_entry is None or self._closing:
             return self.hass.async_create_background_task(coro, name, eager_start=False)
         return self.config_entry.async_create_background_task(
             self.hass, coro, name, eager_start=False
@@ -268,6 +271,11 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
                 self._setup_state_tracking()
         except Exception:
             _LOGGER.exception("Failed to prepare Home Assistant conditions")
+        if self._closing:
+            # Unloaded meanwhile: release what was just compiled and followed
+            self._clear_state_tracking()
+            self.engine.unload()
+            return self.data or self._empty_result()
 
         in_grace = self.in_startup_grace
         self.engine.settling = in_grace
@@ -277,13 +285,20 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
 
         result = self._empty_result()
         projects = self.storage.projects
+        with self.engine.one_cycle():
+            matches = {
+                target_id: self.engine.evaluate(
+                    target_id,
+                    # Automation or project off: only safety rules are considered
+                    safety_only=not (
+                        self.storage.enabled and projects[self.storage.targets[target_id]].enabled
+                    ),
+                )
+                for target_id in self.storage.target_ids
+            }
         for target_id in self.storage.target_ids:
             project_id = self.storage.targets[target_id]
-            # Automation or project off: only safety rules are considered
-            safety_only = not (self.storage.enabled and projects[project_id].enabled)
-            match, rearm_blocked = self._apply_safety_latch(
-                target_id, self.engine.evaluate(target_id, safety_only=safety_only), in_grace
-            )
+            match, rearm_blocked = self._apply_safety_latch(target_id, matches[target_id], in_grace)
             if match is not None:
                 result["active_rules"].setdefault(match.rule_id, []).append(target_id)
             self._log_rule_change(target_id, match)
@@ -348,7 +363,7 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         storage = self.storage
         if not storage.enabled:
             return
-        choices = storage._data.setdefault(SCENARIO_CHOICE_KEY, {})
+        choices = storage.state_dict(SCENARIO_CHOICE_KEY)
         for project_id, project in storage.projects.items():
             if project.scenario_mode != SCENARIO_MODE_AUTO or not project.enabled:
                 continue
@@ -408,18 +423,16 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         that long without a break; the end is always notified right away.
         """
         storage = self.storage
-        stored = storage._data.get(NOTIFIED_RULES_KEY)
-        previous = set(stored) if isinstance(stored, list) else set()
+        stored = storage.read_state(NOTIFIED_RULES_KEY, list)
+        previous = set(stored or ())
         acting = self._acting_rules(active_rules, previous)
-        if not isinstance(stored, list) or set(stored) != acting:
-            storage._data[NOTIFIED_RULES_KEY] = sorted(acting)
-            storage.schedule_save()
-        since = storage._data.get(NOTIFY_SINCE_KEY)
-        if not isinstance(since, dict) or not isinstance(stored, list):
-            since = storage._data[NOTIFY_SINCE_KEY] = {}
+        storage.write_state(NOTIFIED_RULES_KEY, sorted(acting))
+        since = storage.state_dict(NOTIFY_SINCE_KEY)
+        if stored is None:
+            since.clear()
         now = _wall_now()
         # Configuration just imported or store without this state: record only
-        if isinstance(stored, list) and not self.executor.in_baseline(None):
+        if stored is not None and not self.executor.in_baseline(None):
             for rule_id in sorted(acting - previous):
                 if self.executor.in_baseline(storage.rules[rule_id].project_id):
                     continue
@@ -523,23 +536,25 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
     @callback
     def notify_target(self, rule_id: str, moment: str, target_id: str, info: dict[str, Any]) -> None:
         """A target was changed outside its rule ("change") or taken back ("resume")."""
-        if not self._ha_stopping:
+        if not self._closing:
             self.target_notices.add(rule_id, moment, target_id, info)
 
     def notify_rule_moment(
         self, rule: Rule, moment: str, targets: list[str],
         notifications: list[dict[str, Any]], message_key: str, values: dict[str, str],
-    ) -> None:
+    ) -> list[asyncio.Task[Any]]:
         """Send the notifications of a rule for its targets (see target_notify)."""
+        tasks: list[asyncio.Task[Any]] = []
         values = {**self._notify_values(rule, targets), "minutes": "", **values}
         for notify in notifications:
-            self.notifier.send(
+            tasks += self.notifier.send(
                 notify["channels"],
                 notify["title"] or default_text(self, "notify_title"),
                 notify.get(message_key) or default_text(self, f"notify_rule_{moment}"),
                 values,
                 {"rule_id": rule.id, "rule_name": rule.name, "moment": moment},
             )
+        return tasks
 
     def _empty_result(self) -> dict[str, Any]:
         """Result of a cycle without any target."""
@@ -563,21 +578,18 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
         self.engine.rename_rule(old_id, new_id)
         self.executor.rename_rule(old_id, new_id)
         self.target_notices.rename_rule(old_id, new_id)
-        notified = self.storage._data.get(NOTIFIED_RULES_KEY)
-        if isinstance(notified, list) and old_id in notified:
-            self.storage._data[NOTIFIED_RULES_KEY] = sorted(
-                new_id if rid == old_id else rid for rid in notified
+        notified = self.storage.read_state(NOTIFIED_RULES_KEY, list) or []
+        if old_id in notified:
+            self.storage.write_state(
+                NOTIFIED_RULES_KEY, sorted(new_id if rid == old_id else rid for rid in notified)
             )
-            self.storage.schedule_save()
-        rule_since = self.storage._data.get(RULE_SINCE_KEY)
-        if isinstance(rule_since, dict):
-            for entry in rule_since.values():
-                if isinstance(entry, list) and entry and entry[0] == old_id:
-                    entry[0] = new_id
-        since = self.storage._data.get(NOTIFY_SINCE_KEY)
-        if isinstance(since, dict) and old_id in since:
+        for entry in (self.storage.read_state(RULE_SINCE_KEY, dict) or {}).values():
+            if isinstance(entry, list) and entry and entry[0] == old_id:
+                entry[0] = new_id
+        since = self.storage.read_state(NOTIFY_SINCE_KEY, dict) or {}
+        if old_id in since:
             since[new_id] = since.pop(old_id)
-            self.storage.schedule_save()
+        self.storage.schedule_save()
         for live in self.get_live_targets().values():
             for key in ("rule_id", "safety_latched"):
                 if live.get(key) == old_id:
@@ -667,9 +679,7 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
 
         prune: current holds every item, the others are forgotten.
         """
-        since = self.storage._data.get(key)
-        if not isinstance(since, dict):
-            since = self.storage._data[key] = {}
+        since = self.storage.state_dict(key)
         changed = False
         if prune:
             for item in set(since) - set(current):
@@ -688,8 +698,7 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
 
     def _since_iso(self, key: str, item: str) -> str | None:
         """When an item got its current value (ISO), None when unknown."""
-        since = self.storage._data.get(key)
-        entry = since.get(item) if isinstance(since, dict) else None
+        entry = (self.storage.read_state(key, dict) or {}).get(item)
         if not (isinstance(entry, list) and len(entry) == 2):
             return None
         try:
@@ -741,9 +750,15 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
             self._unsub_grace_end = None
         self._cancel_time_change()
         self._cancel_notify_delay()
-        self.target_notices.cancel()
+        self._closing = True
+        # Base class: cancel the scheduled refresh and shut the debouncer
+        # down, so no refresh can run any more.
+        await super().async_shutdown()
         self._clear_state_tracking()
         await self.executor.async_stop()
+        self.engine.unload()
+        # Once nothing acts any more: this may take a few seconds
+        await self.target_notices.async_flush()
         # Supersede pending debounced saves to prevent data loss
         try:
             await self.storage.async_save()
@@ -751,7 +766,3 @@ class RulesCoordinator(LatchMixin, DataUpdateCoordinator[dict[str, Any]]):
                 await self.log_storage.async_save()
         except Exception:  # noqa: BLE001 -- the unload must go on
             _LOGGER.warning("Failed to flush pending save during shutdown")
-
-        # Base class: cancel the scheduled refresh and shut the debouncer
-        # down, so no refresh can run after unload.
-        await super().async_shutdown()
