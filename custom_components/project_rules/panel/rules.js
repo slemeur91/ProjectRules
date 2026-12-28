@@ -1,5 +1,6 @@
 // Project Rules panel -- Rules tab: list, filters, editor, drafts, ordering.
 // Mixin of RulesPanel (see project-rules-panel.js).
+import { parseClock } from "./time.js";
 
 export const RulesMixin = (Base) => class extends Base {
   // "Do nothing" checked/unchecked in the open editor: the safety
@@ -434,10 +435,11 @@ export const RulesMixin = (Base) => class extends Base {
     html += this._renderRuleNotify(rule);
 
     // Save button
+    // Cancel and Save are greyed while nothing changed (see _refreshRuleActions)
     html += `<div class="rule-editor-actions">
       <button class="btn btn-secondary rule-execute" data-action="rule-execute" data-id="${this._esc(rule.id)}" title="${this._esc(this._t("rule_execute_hint"))}">${this._t("rule_execute")}</button>
-      <button class="btn btn-secondary" data-action="rule-cancel" data-id="${this._esc(rule.id)}" title="${this._esc(this._t("rule_cancel_hint"))}">${this._t("cancel")}</button>
-      <button class="btn btn-primary" data-action="rule-save" data-id="${this._esc(rule.id)}">${this._t("save")}</button>
+      <button class="btn btn-secondary" data-action="rule-cancel" data-id="${this._esc(rule.id)}" title="${this._esc(this._t("rule_cancel_hint"))}" disabled>${this._t("cancel")}</button>
+      <button class="btn btn-primary" data-action="rule-save" data-id="${this._esc(rule.id)}" disabled>${this._t("save")}</button>
     </div>`;
 
     return html;
@@ -577,25 +579,53 @@ export const RulesMixin = (Base) => class extends Base {
     });
   }
 
+  _ruleEditorEl(ruleId) {
+    const row = this.shadowRoot.querySelector(`.rule-block.expanded .rule-row[data-rule-id="${CSS.escape(ruleId)}"]`);
+    return row && row.nextElementSibling && row.nextElementSibling.classList.contains("rule-editor") ? row.nextElementSibling : null;
+  }
+
   // First invalid field of the open rule editor (marked red), or null.
   // An empty/invalid number would otherwise silently keep its old value.
   _ruleEditorInvalid(ruleId) {
-    const row = this.shadowRoot.querySelector(`.rule-block.expanded .rule-row[data-rule-id="${CSS.escape(ruleId)}"]`);
-    const editor = row && row.nextElementSibling && row.nextElementSibling.classList.contains("rule-editor") ? row.nextElementSibling : null;
+    const editor = this._ruleEditorEl(ruleId);
     if (!editor) return null;
     let first = null;
     for (const el of editor.querySelectorAll("input, select, textarea")) {
       if (el.disabled || el.type === "hidden") continue;
-      const bad = el.classList.contains("input-invalid") || this._fieldBadValidity(el);
-      if (bad) {
-        if (!el.classList.contains("input-invalid")) this._setInputInvalid(el, this._t("input_invalid_number"));
+      const badTime = el.hasAttribute("data-time") && parseClock(el.value) === null;
+      if (badTime || el.classList.contains("input-invalid") || this._fieldBadValidity(el)) {
+        if (!el.classList.contains("input-invalid")) this._setInputInvalid(el, this._t(badTime ? "input_invalid_time" : "input_invalid_number"));
         if (!first) first = el;
       }
     }
     return first;
   }
 
+  // Something to save or to drop in the open editor: a change, or a field
+  // whose content was not taken (invalid value, entity typed but not added)
+  _ruleEditorTouched(ruleId) {
+    if (this._ruleDraftDirty()) return true;
+    const editor = this._ruleEditorEl(ruleId);
+    return !!editor && [...editor.querySelectorAll("input, select, textarea")].some(el => !el.disabled && (
+      el.classList.contains("input-invalid") || this._fieldBadValidity(el)
+      || (el.hasAttribute("data-time") && parseClock(el.value) === null)
+      || (el.dataset.action === "entity-add" && !!el.value.trim())));
+  }
+
+  // Cancel and Save of the open rule: usable only once something changed,
+  // and not while it is being saved
+  _refreshRuleActions() {
+    const id = this._ruleDraft?.id;
+    const button = (action) => this.shadowRoot?.querySelector(`.rule-editor-actions [data-action="${action}"][data-id="${CSS.escape(id)}"]`);
+    const save = id ? button("rule-save") : null;
+    if (!save) return;
+    const saving = this._ruleSaving === id;
+    save.textContent = this._t(saving ? "saving" : "save");
+    save.disabled = button("rule-cancel").disabled = !!this._ruleSaving || !this._ruleEditorTouched(id);
+  }
+
   async _onRuleSave(ruleId) {
+    if (this._ruleSaving) return;
     // An entity typed but not added yet would be lost
     const pending = [...this.shadowRoot.querySelectorAll(`[data-action="entity-add"][data-rule="${CSS.escape(ruleId)}"]`)].find(el => el.value.trim());
     if (pending) {
@@ -631,10 +661,21 @@ export const RulesMixin = (Base) => class extends Base {
       }
       return;
     }
+    this._ruleSaving = ruleId;
+    this._refreshRuleActions();
+    try { await this._sendRule(ruleId); } finally {
+      this._ruleSaving = null;
+      this._refreshRuleActions();
+    }
+  }
+
+  async _sendRule(ruleId) {
     // YAML conditions: wait until params.config matches the typed YAML
     await this._flushHaValidations(ruleId);
     const data = this._collectRuleEditorData(ruleId);
     if (!data) return;
+    const draft = () => (this._ruleDraft?.id === ruleId ? JSON.stringify(this._ruleDraft.rule) : null);
+    const sent = draft();
     // A valid YAML condition the form can show goes back to the form view
     // (templates and other complex conditions stay in YAML).
     (data.conditions || []).forEach((c, idx) => {
@@ -645,7 +686,9 @@ export const RulesMixin = (Base) => class extends Base {
     });
     try {
       const result = await this._ws("project_rules/rule/update", data);
-      this._updateConfigFromResult(result, { resetDraft: true });
+      // Changed while it was being saved: that stays in the editor, to save
+      this._syncRuleDraftFromDom();
+      this._updateConfigFromResult(result, { resetDraft: sent !== null && draft() === sent });
       this._refreshCondPreview();
     } catch (e) { console.error(e); this._showError(e); }
   }
@@ -713,7 +756,9 @@ export const RulesMixin = (Base) => class extends Base {
     const form = btn.closest(".inline-form");
     if (!form) return;
     const name = form.querySelector('[data-rule-new-field="name"]')?.value || "";
-    if (this._nameMissing(form, name)) return;
+    // A double click adds one rule
+    if (this._nameMissing(form, name) || this._ruleAdding) return;
+    this._ruleAdding = true;
     try {
       const data = { project_id: this._projectId, name: name.trim(), independent: this._addingRule === "independent" };
       if (!data.independent) data.scenario_ids = [this._addingRule.slice(3)];
@@ -721,7 +766,7 @@ export const RulesMixin = (Base) => class extends Base {
       const result = await this._ws("project_rules/rule/add", data);
       this._addingRule = false;
       this._updateConfigFromResult(result);
-    } catch (e) { console.error(e); this._showError(e); }
+    } catch (e) { console.error(e); this._showError(e); } finally { this._ruleAdding = false; }
   }
 
   // Rule as the editor sees it: the draft of the open rule, else the saved one.
@@ -741,7 +786,8 @@ export const RulesMixin = (Base) => class extends Base {
   // Copy placed right below the original, active, and opened for editing.
   async _onRuleDuplicate(ruleId) {
     const rule = (this._config.rules || {})[ruleId];
-    if (!rule) return;
+    if (!rule || this._ruleAdding) return;
+    this._ruleAdding = true;
     try {
       const suffix = " - " + this._t("rule_copy_suffix");
       // Rule names are limited to 100 characters (room left for " 2", " 3"...)
@@ -756,7 +802,7 @@ export const RulesMixin = (Base) => class extends Base {
         this._startCondPreview();
         setTimeout(() => this._ruleRow(result.new_rule_id)?.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
       }
-    } catch (e) { console.error(e); this._showError(e); }
+    } catch (e) { console.error(e); this._showError(e); } finally { this._ruleAdding = false; }
   }
 
   // Open another rule editor (or none): the previous draft is discarded.

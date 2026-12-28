@@ -18,7 +18,8 @@ const FIELDS = {
   "input_select.select_option": [{ key: "option", attr: "options" }],
 };
 
-const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+// "20.5" is a number, not an entity
+export const ENTITY_ID = /^(?!\d+\.\d+$)[a-z0-9_]+\.[a-z0-9_]+$/;
 
 // A Home Assistant template ("{{ states('input_number.x') }}"), rendered
 // by the server when the command is sent
@@ -26,7 +27,7 @@ const TEMPLATE = /\{[{%#]/;
 const isTemplate = (v) => typeof v === "string" && TEMPLATE.test(v);
 // What a number field accepts: a number (comma or dot), an entity whose
 // state is the value, or a template
-const ENTITY_OR_TEMPLATE = "\\s*[a-z0-9_]+\\.[a-z0-9_]+\\s*|.*\\{[\\{%#][\\s\\S]*";
+const ENTITY_OR_TEMPLATE = "(?!\\s*\\d+\\.\\d+\\s*$)\\s*[a-z0-9_]+\\.[a-z0-9_]+\\s*|.*\\{[\\{%#][\\s\\S]*";
 const NUMBER_OR_TEMPLATE = "\\s*-?\\d+(?:[.,]\\d+)?\\s*|" + ENTITY_OR_TEMPLATE;
 const INTEGER_OR_TEMPLATE = "\\s*-?\\d+\\s*|" + ENTITY_OR_TEMPLATE;
 // An entity is stored as the template reading its state, and shown back as
@@ -401,12 +402,10 @@ export const ActionsMixin = (Base) => class extends Base {
     }
   }
 
-  // "HH:MM" of an ISO time, in the time zone of Home Assistant
+  // Clock time of an ISO time, in the time zone of Home Assistant
   _pauseTime(iso) {
-    const tz = this._hass?.config?.time_zone;
-    try {
-      return new Date(iso).toLocaleTimeString(this._hass?.language || undefined, { hour: "2-digit", minute: "2-digit", ...(tz ? { timeZone: tz } : {}) });
-    } catch (e) { return iso; }
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? String(iso ?? "") : this._clock(this._minuteOf(date));
   }
 
   async _onTargetResume(id) {

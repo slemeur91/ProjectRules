@@ -1,6 +1,7 @@
 // Project Rules panel -- core: lifecycle, config loading, rendering shell, shared helpers.
 import { I18N } from "./i18n.js";
 import { PANEL_STYLES } from "./styles.js";
+import { clockText, parseClock, usesAmPm } from "./time.js";
 
 // Tabs showing one project at a time
 const PROJECT_TABS = ["rules", "scenarios"];
@@ -78,12 +79,14 @@ export class PanelCore extends HTMLElement {
   set hass(hass) {
     const prevHass = this._hass;
     const prevLang = prevHass?.language;
+    const prevAmPm = this._amPm;
+    if (!prevHass || prevHass.locale !== hass?.locale || prevLang !== hass?.language) this._amPm = usesAmPm(hass);
     this._hass = hass;
     if (!this._initialized) {
       this._initialize();
       return;
     }
-    if (hass && hass.language !== prevLang) {
+    if (hass && (hass.language !== prevLang || this._amPm !== prevAmPm)) {
       this._render();
       return;
     }
@@ -264,6 +267,7 @@ export class PanelCore extends HTMLElement {
         || this._addingScenario || this._editingScenario) {
         this._config.live_targets = result.live_targets;
         this._config.active_rules = result.active_rules;
+        this._config.sun_times = result.sun_times;
         for (const [id, p] of Object.entries(result.projects || {})) {
           const own = (this._config.projects || {})[id];
           if (own) Object.assign(own, { active_scenario_id: p.active_scenario_id, scenario_since: p.scenario_since });
@@ -529,6 +533,7 @@ export class PanelCore extends HTMLElement {
     this._syncEntityList();
     this._applySettingsDraft();
     this._settingsDomStale = false;
+    this._refreshRuleActions();
     this._syncNowTimer();
   }
 
@@ -817,6 +822,13 @@ export class PanelCore extends HTMLElement {
   _esc(str) {
     if (str == null) return "";
     return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  // Time as in the Home Assistant profile ("20:00" or "8:00 PM"), from minutes
+  // since midnight or a stored time.
+  _clock(value) {
+    const min = typeof value === "number" ? value : parseClock(value);
+    return min === null ? String(value ?? "") : clockText(min, this._amPm);
   }
 
   // Coerce a stored numeric field for safe HTML-attribute interpolation.

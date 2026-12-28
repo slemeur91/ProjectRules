@@ -62,7 +62,7 @@ export const LogMixin = (Base) => class extends Base {
     html += '</tr></thead><tbody>';
 
     for (const e of entries) {
-      const time = new Date(e.ts * 1000).toLocaleString(this._hass?.language || undefined);
+      const time = new Date(e.ts * 1000).toLocaleString(this._hass?.language || undefined, { hourCycle: this._amPm ? "h12" : "h23" });
       const typeLabel = this._t("log_type_" + e.type) || e.type;
       const targetName = e.target_id || "–";
       // Current name, or the last known one of a deleted project

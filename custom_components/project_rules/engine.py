@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, time, timedelta
@@ -65,6 +66,14 @@ _SUN_TIME_TYPES = frozenset({
     ConditionType.TIME_AFTER_DUSK, ConditionType.TIME_BEFORE_DUSK,
 })
 _SUN_EVENTS = (SUN_EVENT_SUNRISE, SUN_EVENT_SUNSET, SUN_EVENT_DAWN, SUN_EVENT_DUSK)
+
+
+def _finite(value: Any) -> float:
+    """float() that also refuses "nan" and "inf" (ValueError)."""
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"not a finite number: {value!r}")
+    return number
 
 
 def _clock(value: Any, default_second: int) -> tuple[int, int, int] | None:
@@ -558,7 +567,7 @@ class RuleEngine:
 
         def is_number(value: Any) -> bool:
             try:
-                float(value)
+                _finite(value)
             except (TypeError, ValueError):
                 return False
             return True
@@ -587,6 +596,10 @@ class RuleEngine:
                 return True
             case ConditionType.STATE_IS:
                 return params.get("state") is not None
+            case ConditionType.WEATHER_IS:
+                # Nothing chosen: with NOT, it would always be met
+                weather = params.get("weather")
+                return bool(weather if isinstance(weather, list) else weather or params.get("states"))
             case ConditionType.TIME_BETWEEN:
                 start = params.get("start_time") or params.get("start", "00:00")
                 end = params.get("end_time") or params.get("end", "23:59")
@@ -818,14 +831,17 @@ class RuleEngine:
         return state.state
 
     def _read_float_state(self, entity_id: str | None) -> float | None:
-        """Return an entity's numeric state rounded to 1 decimal, or None."""
+        """Return an entity's numeric state rounded to 1 decimal, or None.
+
+        "nan" and "inf" are as unreadable as "unavailable".
+        """
         if not entity_id:
             return None
         state = self.hass.states.get(entity_id)
         if state is None:
             return None
         try:
-            return round(float(state.state), 1)
+            return round(_finite(state.state), 1)
         except (ValueError, TypeError):
             return None
 
@@ -834,7 +850,7 @@ class RuleEngine:
         elev = condition.params.get("elevation")
         threshold = elev if elev is not None else condition.params.get("value", 0)
         try:
-            threshold = float(threshold)
+            threshold = _finite(threshold)
         except (ValueError, TypeError):
             return False
         position = get_sun_position(self.hass)
@@ -868,8 +884,8 @@ class RuleEngine:
             return False
 
         try:
-            temp = float(state.state)
-            threshold = float(threshold)
+            temp = _finite(state.state)
+            threshold = _finite(threshold)
         except (ValueError, TypeError):
             return False
 
@@ -962,10 +978,10 @@ class RuleEngine:
                 start = _clock(params.get("start_time") or params.get("start", "00:00"), 0)
                 end = _clock(params.get("end_time") or params.get("end", "23:59"), 59)
                 for day in days:
-                    if start:
-                        candidates.append(_local_at(day, *start))
-                    if end:  # the end second is included: false right after it
-                        candidates.append(_local_at(day, *end))
+                    if start:  # its seconds are ignored (_eval_time_between)
+                        candidates.append(_local_at(day, start[0], start[1], 0))
+                    if end:  # the whole end second is included: false after it
+                        candidates.append(_local_at(day, *end) + 1)
             elif cond.type in _SUN_TIME_TYPES:
                 offset = _offset(cond)
                 if offset is not None:
@@ -992,7 +1008,9 @@ class RuleEngine:
         # End time includes seconds for full-minute coverage
         end_time = time(*end_clock)
 
-        now = dt_util.now().time()
+        # Whole seconds: the end second is included up to its last fraction, so
+        # that "22:00-23:59" and "00:00-06:59" leave no gap at 23:59:59.x
+        now = dt_util.now().time().replace(microsecond=0)
 
         # Same start and end (HH:MM) means all day
         if (start_time.hour, start_time.minute) == (end_time.hour, end_time.minute):
@@ -1159,9 +1177,9 @@ class RuleEngine:
             return False
 
         try:
-            current = float(state.state)
-            threshold = float(raw_value)
-            hysteresis = float(condition.params.get("hysteresis") or 0)
+            current = _finite(state.state)
+            threshold = _finite(raw_value)
+            hysteresis = _finite(condition.params.get("hysteresis") or 0)
         except (ValueError, TypeError):
             return False
 

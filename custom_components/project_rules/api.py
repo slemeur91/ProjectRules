@@ -40,6 +40,7 @@ from .models import (
     same_name,
 )
 from .storage import GLOBAL_SETTING_KEYS, SETTING_VALIDATORS, TargetConflictError
+from .sun import get_sun_times
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -111,6 +112,15 @@ def _unique_id(base_id: str, existing: dict[str, Any]) -> str:
 _SHOW_EXPECTED = frozenset({"paused", "failed", "unconfirmed"})
 
 
+def _sun_times(hass: HomeAssistant) -> dict[str, int | None]:
+    """Today's sun events, for the time bars ({} when they cannot be computed)."""
+    try:
+        return get_sun_times(hass)
+    except Exception:  # noqa: BLE001 -- display only
+        _LOGGER.debug("Sun events unavailable", exc_info=True)
+        return {}
+
+
 def _build_config_response(
     storage: RulesStorage, coordinator: RulesCoordinator
 ) -> dict[str, Any]:
@@ -145,6 +155,7 @@ def _build_config_response(
             item["expected"] = coordinator.executor.wrong_values(target_id, live.get("rule_id"))
         live_targets[target_id] = item
     result["live_targets"] = live_targets
+    result["sun_times"] = _sun_times(coordinator.hass)
     for project_id, project in result["projects"].items():
         project["scenario_since"] = coordinator.scenario_since(project_id)
     return result

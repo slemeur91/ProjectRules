@@ -172,6 +172,17 @@ def entity_domain(target_id: str) -> str | None:
     return target_id.partition(".")[0] if valid_entity_id(target_id) else None
 
 
+def _check_storable(value: str | int) -> None:
+    """Refuse what JSON cannot hold here: a single one would block every save."""
+    if isinstance(value, str):
+        try:
+            value.encode()
+        except UnicodeEncodeError as err:
+            raise ValueError(f"{value!r} cannot be saved (invalid character)") from err
+    elif not -(2**63) <= value < 2**64:
+        raise ValueError(f"{value} cannot be saved (number too large)")
+
+
 def _clean(value: Any, budget: list[int], depth: int = 0, *, targets: bool = False) -> Any:
     """Copy of a fixed JSON value, ValueError when it is anything else.
 
@@ -180,6 +191,8 @@ def _clean(value: Any, budget: list[int], depth: int = 0, *, targets: bool = Fal
     budget[0] -= 1
     if budget[0] < 0 or depth > _MAX_DEPTH:
         raise ValueError("too many values")
+    if isinstance(value, (str, int)):
+        _check_storable(value)
     if isinstance(value, str):
         if is_template(value):
             try:
@@ -197,6 +210,7 @@ def _clean(value: Any, budget: list[int], depth: int = 0, *, targets: bool = Fal
         for key in value:
             if not isinstance(key, str):
                 raise ValueError(f"key {key!r} must be a text (add quotes)")
+            _check_storable(key)
             if not targets and key.strip().lower() in TARGET_KEYS:
                 raise ValueError(f"'{key}' is not allowed: Project Rules chooses the target")
         return {

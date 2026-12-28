@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.1.13 (2026-12-28)
+
+- Onglet Projets : l'info-bulle des barres du planning affichait une minute de
+  trop à la fin de la plage (« 08:00–20:01 » au lieu de « 08:00–20:00 »).
+- Deux plages horaires qui se suivent (« 22:00–23:59 » puis « 00:00–06:59 ») ne
+  laissent plus un trou d'une seconde, où une règle moins prioritaire ou un
+  autre scénario pouvait l'emporter et envoyer ses commandes.
+- Un capteur qui vaut « nan » ou « inf » compte comme illisible : la condition
+  n'est pas remplie, même avec NON.
+- Une commande perdue pendant qu'une autre règle prend la main est renvoyée. La
+  cible, arrivée à l'état demandé par la règle précédente, était mise hors de la
+  règle à tort.
+- Une cible hors de la règle n'est plus reprise quand elle passe seulement
+  devant la valeur attendue : elle doit s'y arrêter.
+- Panneau : les heures suivent le « Format de l'heure » du profil Home Assistant
+  (24 h ou AM/PM) dans l'éditeur, les barres de temps, l'onglet État et le
+  journal. Les champs acceptent « 20:00 » et « 8:00 PM » ; une heure invalide
+  est signalée sous le champ et n'est pas enregistrée.
+- Les très anciennes conditions « Heure comprise entre » affichent leurs vraies
+  heures dans l'éditeur, et non plus 08:00–20:00.
+- Un volet, une vanne ou des lames qui s'arrêtent un peu à côté de la position
+  demandée (10 % au plus, par exemple 45 % pour 50 %) ne sont plus mis hors de la
+  règle : ils sont ensuite suivis depuis leur position réelle.
+- Barres de temps : les conditions d'aube, de lever, de coucher et de crépuscule
+  y figurent, avec les heures du jour, dans l'éditeur et dans l'onglet Projets.
+- Éditeur de règle : « Annuler » et « Enregistrer » sont grisés tant que rien n'a
+  changé, et un double clic n'enregistre plus deux fois.
+- Sur téléphone, « Exécuter maintenant » n'est plus coupé.
+- Actions d'une règle : un nombre écrit avec un point (« 20.5 ») est accepté comme
+  « 20,5 ». Il était pris pour une entité inconnue et empêchait d'enregistrer.
+- Un nombre démesuré ou un caractère invalide dans le YAML d'une action, d'un
+  canal ou d'un fichier importé est refusé. Accepté, il empêchait tout
+  enregistrement ensuite.
+- Un double clic sur « Ajouter » ou « Dupliquer » ne crée plus deux règles.
+- Le nom et l'icône saisis pour un scénario ne sont plus effacés quand on change
+  autre chose dans l'onglet.
+- Ce qui est modifié pendant l'enregistrement d'une règle reste dans l'éditeur.
+- Condition météo sans aucun temps choisi : elle n'est plus toujours remplie avec
+  NON.
+- Notifications : les grands nombres sont écrits en entier (« 1500000 »).
+
 ## 0.1.12 (2026-12-22)
 
 - « Depuis au moins N min » : la durée en cours continue quand on ajoute une

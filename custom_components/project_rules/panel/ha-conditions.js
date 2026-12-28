@@ -1,5 +1,6 @@
 // Project Rules panel -- Native Home Assistant conditions: form, YAML, validation.
 // Mixin of RulesPanel (see project-rules-panel.js).
+import { ENTITY_ID } from "./actions.js";
 
 export const HaConditionsMixin = (Base) => class extends Base {
   // Parse a condition config into the form model, or null when the form
@@ -167,7 +168,7 @@ export const HaConditionsMixin = (Base) => class extends Base {
   // holds, a warning when the entity is not found, nothing for other text.
   _entityHintInner(value) {
     const id = String(value ?? "").trim();
-    if (!/^[a-z0-9_]+\.[a-z0-9_]+$/.test(id) || !this._hass?.states) return "";
+    if (!ENTITY_ID.test(id) || !this._hass?.states) return "";
     const s = this._hass.states[id];
     if (!s) return `<span class="entity-hint-missing">${this._esc(this._t("target_missing"))}</span>`;
     const name = s.attributes.friendly_name;
@@ -414,6 +415,8 @@ export const HaConditionsMixin = (Base) => class extends Base {
         (this._haLive = this._haLive || {})[key] = res;
         // A newer edit is already queued for validation otherwise.
         if (req.yaml !== undefined && p.yaml === req.yaml) p.config = res.config || null;
+        // The checked YAML changes the draft after the input
+        this._refreshRuleActions();
         this._refreshHaStatusBox(ruleId, idx);
         this._refreshCondPreview();
       } catch (e) {

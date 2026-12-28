@@ -197,7 +197,7 @@ export const StatusMixin = (Base) => class extends Base {
     return this._t("status_ago").replace("{d}", parts.join(" "));
   }
 
-  // "07:00" today, else the date and time
+  // Time only today, else the date and time
   _sinceTime(iso) {
     const tz = this._hass?.config?.time_zone;
     const lang = this._hass?.language || undefined;
@@ -207,7 +207,7 @@ export const StatusMixin = (Base) => class extends Base {
       const day = (x) => x.toLocaleDateString(lang, opts);
       return day(date) === day(new Date())
         ? this._pauseTime(iso)
-        : date.toLocaleString(lang, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", ...opts });
+        : `${date.toLocaleDateString(lang, { day: "2-digit", month: "2-digit", ...opts })} ${this._pauseTime(iso)}`;
     } catch (e) { return iso; }
   }
 

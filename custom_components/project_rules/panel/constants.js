@@ -34,6 +34,25 @@ export const SCENARIO_ICON_CHOICES = [
 // met that long, like the "for:" of a native HA condition (0 = immediately).
 const FOR = { key: "for_minutes", type: "number", default: 0, step: 1, min: 0 };
 
+// Sun conditions: event read, and for the daytime windows the night condition
+// of the project that moves their other end (as engine.py)
+export const SUN_CONDITIONS = {
+  time_after_dawn: { event: "dawn", night: "time_after_dusk" },
+  time_before_dawn: { event: "dawn" },
+  time_after_sunrise: { event: "sunrise", night: "time_after_sunset" },
+  time_before_sunrise: { event: "sunrise" },
+  time_after_sunset: { event: "sunset" },
+  time_before_sunset: { event: "sunset", night: "time_before_sunrise" },
+  time_after_dusk: { event: "dusk" },
+  time_before_dusk: { event: "dusk", night: "time_before_dawn" },
+};
+
+// Minutes before / after the event, null when misconfigured
+export const sunOffset = (cond) => {
+  const n = Number(cond.params?.offset ?? 0);
+  return Number.isFinite(n) ? Math.trunc(n) : null;
+};
+
 export const CONDITION_PARAMS = {
   sun_elevation_above: [{ key: "elevation", type: "number", default: 10, step: 0.5 }, FOR],
   sun_elevation_below: [{ key: "elevation", type: "number", default: 60, step: 0.5 }, FOR],

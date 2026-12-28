@@ -111,17 +111,18 @@ C'est aussi le cas des scripts, scènes et automatisations choisis comme cibles.
 ### Planning des scénarios
 
 Chaque carte de l'onglet Projets affiche, au-dessus de ses règles, une
-ligne de 0 h à 24 h pour chaque règle qui a une condition « Heure comprise
-entre », dans l'ordre des priorités. Une plage plus pâle dépend aussi d'autres
+ligne de 0 h à 24 h pour chaque règle qui a une condition d'heure ou de soleil
+(aube, lever, coucher, crépuscule, avec les heures du jour), dans l'ordre des
+priorités. Une plage plus pâle dépend aussi d'autres
 conditions, une plage hachurée est celle d'une règle désactivée dans ce
 scénario. Le trait rouge marque l'heure actuelle sur le scénario actif. Les
 règles indépendantes du scénario ont leur propre carte, au-dessus des scénarios.
 
 ### Frise d'une règle
 
-Dans l'éditeur d'une règle qui a une condition « Heure comprise entre », une
-frise de 0 h à 24 h s'affiche au-dessus des conditions et suit chaque
-modification :
+Dans l'éditeur d'une règle qui a une condition d'heure (« Heure comprise
+entre », aube, lever, coucher, crépuscule), une frise de 0 h à 24 h s'affiche
+au-dessus des conditions et suit chaque modification :
 
 - une ligne par condition horaire, avec sa plage telle qu'elle est saisie
   (hachurée pour une condition avec NON : elle est remplie en dehors de sa
@@ -135,6 +136,10 @@ modification :
 - les plages qui se chevauchent, en orange sur la frise, sur les conditions
   concernées et dans une phrase d'explication. C'est une simple indication :
   un chevauchement peut être voulu, la règle s'enregistre quand même.
+
+Les conditions de soleil sont dessinées avec les heures du jour, décalage
+compris : elles changent un peu chaque jour. L'élévation du soleil et les
+conditions natives de Home Assistant n'y figurent pas.
 
 ## Moteur
 

@@ -66,8 +66,9 @@ class TestNextTimeChange:
         cond = _between("06:00", "22:00")
         engine = _engine(hass, _rule("r", cond))
         moment = _next(engine, _at("2026-12-04T21:00:00"))
-        assert moment == _at("2026-12-04T22:00:59")
-        assert _met(engine, cond, moment.timestamp() - 0.5)
+        assert moment == _at("2026-12-04T22:01:00")
+        # Up to the last fraction of the end second
+        assert _met(engine, cond, moment.timestamp() - 0.001)
         assert not _met(engine, cond, moment.timestamp() + TIME_CHANGE_MARGIN)
 
     def test_tomorrow_after_the_last_boundary(self, hass) -> None:
@@ -85,7 +86,22 @@ class TestNextTimeChange:
 
     def test_invalid_time_is_ignored(self, hass) -> None:
         engine = _engine(hass, _rule("r", _between("xx", "11:00")))
-        assert _next(engine, _at("2026-12-04T10:00:00")) == _at("2026-12-04T11:00:59")
+        assert _next(engine, _at("2026-12-04T10:00:00")) == _at("2026-12-04T11:01:00")
+
+    @pytest.mark.parametrize(("first", "second", "change"), [
+        (("22:00", "23:59"), ("00:00", "06:59"), "2026-12-05T00:00:00"),
+        (("08:00", "11:59"), ("12:00", "14:00"), "2026-12-04T12:00:00"),
+    ])
+    def test_no_gap_between_two_windows(self, hass, first, second, change) -> None:
+        one, two = _between(*first), _between(*second)
+        engine = _engine(hass, _rule("a", one), _rule("b", two))
+        change = _at(change).timestamp()
+        for ago in (1.5, 1, 0.8, 0.001):
+            assert _met(engine, one, change - ago) and not _met(engine, two, change - ago)
+        assert not _met(engine, one, change) and _met(engine, two, change)
+        # The next evaluation is not in the last second either
+        before = dt_util.as_local(dt_util.utc_from_timestamp(change - 30))
+        assert _next(engine, before).timestamp() == change
 
     def test_selection_conditions_count(self, hass) -> None:
         project = MagicMock()

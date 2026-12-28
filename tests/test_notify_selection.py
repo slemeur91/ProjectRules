@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from datetime import datetime
 
 import pytest
 import pytest_asyncio
 from homeassistant.helpers.service import async_set_service_schema
+from homeassistant.util import dt as dt_util
 
 from custom_components.project_rules import api
 from custom_components.project_rules.const import (
@@ -500,6 +502,28 @@ class TestScenarioSelection:
         assert home.storage._data[SCENARIO_CHOICE_KEY] == {"maison": home.default}
         await home.set("input_boolean.absent", "on")
         await home.set("input_boolean.absent", "off")
+        assert home.scenario() == home.default
+
+    @pytest.mark.asyncio
+    async def test_no_other_scenario_between_two_windows(self, home, monkeypatch) -> None:
+        """"22:00-23:59" then "00:00-06:59": the last second belongs to the first."""
+        def between(start: str, end: str) -> list[dict]:
+            return [{"type": "time_between", "params": {"start_time": start, "end_time": end}}]
+        zone = dt_util.get_default_time_zone()
+        clock = [datetime(2026, 12, 4, 23, 30, tzinfo=zone)]
+        monkeypatch.setattr(dt_util, "now", lambda *_: clock[0])
+        await home.api(api.ws_project_update, project_id="maison", scenario_mode="auto", scenario_selection=[
+            {"scenario_id": home.away, "conditions": between("22:00", "23:59")},
+            {"scenario_id": home.away, "conditions": between("00:00", "06:59")},
+            {"scenario_id": home.default, "conditions": between("00:00", "00:00")},
+        ])
+        await home.cycle()
+        for moment in ((4, 23, 59, 59, 200000), (4, 23, 59, 59, 999999), (5, 0, 0, 0, 200000)):
+            clock[0] = datetime(2026, 12, *moment, tzinfo=zone)
+            await home.cycle()
+            assert home.scenario() == home.away
+        clock[0] = datetime(2026, 12, 5, 7, 0, tzinfo=zone)
+        await home.cycle()
         assert home.scenario() == home.default
 
     @pytest.mark.asyncio

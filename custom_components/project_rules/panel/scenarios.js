@@ -1,6 +1,7 @@
 // Project Rules panel -- Scenarios tab.
 // Mixin of RulesPanel (see project-rules-panel.js).
-import { SCENARIO_ICON_CHOICES } from "./constants.js";
+import { SCENARIO_ICON_CHOICES, SUN_CONDITIONS, sunOffset } from "./constants.js";
+import { hourText } from "./time.js";
 
 export const ScenariosMixin = (Base) => class extends Base {
   /* ============================================================
@@ -369,12 +370,47 @@ export const ScenariosMixin = (Base) => class extends Base {
     return (min) => (a === b ? true : a <= b ? min >= a && min <= b : min >= a || min <= b);
   }
 
-  // Rule over the day, minute by minute: true (its time ranges hold and
-  // nothing else is asked), "maybe" (it also depends on other conditions),
-  // false. Null when the rule has no time range.
+  // Minutes of today where a sun condition holds, null when the hours of the
+  // sun are not known. Same windows as engine.py. The test gives null when the
+  // event does not happen today: not met, also with NOT.
+  _sunMinutes(rule, cond) {
+    const sun = this._config?.sun_times || {};
+    const { event, night } = SUN_CONDITIONS[cond.type];
+    if (!(event in sun)) return null;
+    const twilight = event === "dawn" || event === "dusk";
+    const morning = sun[twilight ? "dawn" : "sunrise"], evening = sun[twilight ? "dusk" : "sunset"];
+    const offset = sunOffset(cond);
+    if (offset === null || (night ? morning === null || evening === null : sun[event] === null)) return () => null;
+    const after = cond.type.startsWith("time_after");
+    if (!night) {
+      if (!after) return (m) => m < morning + offset || (evening !== null && m >= evening);
+      // After midnight, the night that began yesterday evening
+      const before = sun[twilight ? "dusk_before" : "sunset_before"];
+      return (m) => m >= evening + offset || (morning !== null && before !== null && m < morning && m >= before + offset);
+    }
+    // A daytime window goes on until the night conditions of the project
+    // begin, or begins when they end: no gap between them
+    const others = Object.values({ ...(this._config.rules || {}), [rule.id]: rule })
+      .filter(r => r.enabled !== false && r.project_id === rule.project_id)
+      .flatMap(r => r.conditions || []).filter(c => c.type === night).map(sunOffset).filter(o => o !== null);
+    return after
+      ? (m) => m >= morning + offset && m < evening + Math.max(0, ...others)
+      : (m) => m < evening + offset && m >= morning + Math.min(0, ...others);
+  }
+
+  // Minutes of the day where a condition holds, null when it does not follow
+  // the time
+  _condMinutes(rule, cond) {
+    if (cond.type === "time_between") return this._timeRangeMinutes(cond.params || {});
+    return SUN_CONDITIONS[cond.type] ? this._sunMinutes(rule, cond) : null;
+  }
+
+  // Rule over the day, minute by minute: true (its hours hold and nothing
+  // else is asked), "maybe" (it also depends on other conditions), false.
+  // Null when no condition follows the time.
   _rulePlanning(rule) {
     const conds = rule.conditions || [];
-    const tests = conds.map(c => (c.type === "time_between" ? this._timeRangeMinutes(c.params || {}) : undefined));
+    const tests = conds.map(c => this._condMinutes(rule, c));
     if (!tests.some(t => typeof t === "function")) return null;
     const { ops, n, between } = this._ruleGroups(rule);
     const and = (vals) => (vals.includes(false) ? false : vals.every(v => v === true) ? true : "maybe");
@@ -387,7 +423,7 @@ export const ScenariosMixin = (Base) => class extends Base {
         conds.forEach((c, i) => {
           if ((parseInt(c.group, 10) || 0) !== g) return;
           let v = typeof tests[i] === "function" ? tests[i](min) : "maybe";
-          if (c.negate && v !== "maybe") v = !v;
+          if (v === null) v = false; else if (c.negate && v !== "maybe") v = !v;
           vals.push(v);
         });
         if (vals.length) groups.push(ops[g] === "or" ? or(vals) : and(vals));
@@ -411,15 +447,19 @@ export const ScenariosMixin = (Base) => class extends Base {
   }
 
   _nowMinute() {
+    return this._minuteOf(new Date());
+  }
+
+  // Minutes since midnight of a date, in the time zone of Home Assistant
+  _minuteOf(date) {
     const tz = this._hass?.config?.time_zone;
     try {
       const parts = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: tz || undefined })
-        .formatToParts(new Date());
+        .formatToParts(date);
       const get = (t) => parseInt(parts.find(p => p.type === t)?.value || "0", 10);
       return get("hour") * 60 + get("minute");
     } catch (e) {
-      const d = new Date();
-      return d.getHours() * 60 + d.getMinutes();
+      return date.getHours() * 60 + date.getMinutes();
     }
   }
 
@@ -440,15 +480,23 @@ export const ScenariosMixin = (Base) => class extends Base {
     this._syncNowTimer();
     if (!this._nowTimer) return;
     const now = this._nowMinute();
-    const label = `${this._t("sc_plan_now")} ${String(Math.floor(now / 60)).padStart(2, "0")}:${String(now % 60).padStart(2, "0")}`;
+    const label = this._nowLabel(now);
     this.shadowRoot.querySelectorAll(".pl-now").forEach(el => {
       el.style.left = (now / 1440 * 100).toFixed(2) + "%";
       el.title = label;
     });
   }
 
+  _nowLabel(min) {
+    return `${this._t("sc_plan_now")} ${this._clock(min)}`;
+  }
+
+  // Hours above the bars of a day
+  _renderHourTicks() {
+    return `<div class="pl-ticks${this._amPm ? " pl-ampm" : ""}">${[0, 6, 12, 18, 24].map(h => `<span style="left:${h / 24 * 100}%">${hourText(h, this._amPm)}</span>`).join("")}</div>`;
+  }
+
   _renderScenarioPlanning(sc, entries, isActive) {
-    const fmt = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
     const rows = [];
     let untimed = 0;
     entries.forEach((r) => {
@@ -459,9 +507,9 @@ export const ScenariosMixin = (Base) => class extends Base {
     if (!rows.length) return "";
     const now = isActive ? this._nowMinute() : null;
     const pct = (m) => (m / 1440 * 100).toFixed(2) + "%";
-    const nowMark = now === null ? "" : `<span class="pl-now" style="left:${pct(now)}" title="${this._esc(this._t("sc_plan_now") + " " + fmt(now))}"></span>`;
+    const nowMark = now === null ? "" : `<span class="pl-now" style="left:${pct(now)}" title="${this._esc(this._nowLabel(now))}"></span>`;
     let html = `<div class="sc-planning">
-      <div class="pl-row pl-axis"><span></span><div class="pl-ticks">${[0, 6, 12, 18, 24].map(h => `<span style="left:${pct(h * 60)}">${h}h</span>`).join("")}</div></div>`;
+      <div class="pl-row pl-axis"><span></span>${this._renderHourTicks()}</div>`;
     // "Repos · Etage Confort" in the card of Repos: "Etage Confort"
     const prefix = String(sc.name || "").toLowerCase();
     const short = (name) => {
@@ -472,7 +520,7 @@ export const ScenariosMixin = (Base) => class extends Base {
       const off = r.enabled === false || (!r.safety && (sc.rules_disabled || []).includes(r.id));
       const color = row % 5;
       const bars = segs.map(s => {
-        const tip = `${fmt(s.from)}–${fmt(s.to)} · ${r.name}${s.value === "maybe" ? " (" + this._t("sc_plan_conditional") + ")" : ""}${off ? " · " + this._t("sc_plan_off") : ""}`;
+        const tip = `${this._timelineText([s])} · ${r.name}${s.value === "maybe" ? " (" + this._t("sc_plan_conditional") + ")" : ""}${off ? " · " + this._t("sc_plan_off") : ""}`;
         return `<span class="pl-seg pl-c${color}${s.value === "maybe" ? " pl-maybe" : ""}${off ? " pl-off" : ""}" style="left:${pct(s.from)};width:${pct(s.to - s.from)}" title="${this._esc(tip)}"></span>`;
       }).join("");
       html += `<div class="pl-row"><span class="pl-name" title="${this._esc(r.name)}">${this._esc(short(r.name))}</span><div class="pl-bar">${bars}${nowMark}</div></div>`;
@@ -569,15 +617,23 @@ export const ScenariosMixin = (Base) => class extends Base {
       </details>`;
   }
 
+  // What is typed in a scenario form ("": the new one) survives the renders
+  _typedScenario(id, name, icon) {
+    const form = this.shadowRoot.querySelector(`[data-scenario-form="${CSS.escape(id)}"]`);
+    if (!form) return { name, icon };
+    return { name: form.querySelector('[data-scenario-field="name"]').value, icon: this._readScenarioIcon(form, icon) };
+  }
+
   _renderScenarioEditForm(sc, rules, isActive) {
-    let html = `<div class="inline-form">
+    const typed = this._typedScenario(sc.id, sc.name, sc.icon || "");
+    let html = `<div class="inline-form" data-scenario-form="${this._esc(sc.id)}">
       <div class="form-group">
         <label>${this._t("name")}</label>
-        <input type="text" value="${this._esc(sc.name)}" data-scenario-field="name">
+        <input type="text" value="${this._esc(typed.name)}" data-scenario-field="name">
       </div>
       <div class="form-group">
         <label>${this._t("scenario_icon")}</label>
-        ${this._renderScenarioIconPicker(sc.icon || "")}
+        ${this._renderScenarioIconPicker(typed.icon)}
       </div>
       <div class="form-actions">
         <button class="btn btn-secondary" data-action="scenario-edit-cancel">${this._t("cancel")}</button>
@@ -588,14 +644,15 @@ export const ScenariosMixin = (Base) => class extends Base {
   }
 
   _renderScenarioAddForm() {
-    let html = `<div class="inline-form">
+    const typed = this._typedScenario("", "", "mdi:home");
+    let html = `<div class="inline-form" data-scenario-form="">
       <div class="form-group">
         <label>${this._t("name")}</label>
-        <input type="text" value="" data-scenario-field="name" placeholder="${this._t("name")}">
+        <input type="text" value="${this._esc(typed.name)}" data-scenario-field="name" placeholder="${this._t("name")}">
       </div>
       <div class="form-group">
         <label>${this._t("scenario_icon")}</label>
-        ${this._renderScenarioIconPicker("mdi:home")}
+        ${this._renderScenarioIconPicker(typed.icon)}
       </div>
       <div class="form-actions">
         <button class="btn btn-secondary" data-action="scenario-add-cancel">${this._t("cancel")}</button>

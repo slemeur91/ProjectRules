@@ -433,7 +433,6 @@ export const PANEL_STYLES = `
   }
   .form-group input[type="text"],
   .form-group input[type="number"],
-  .form-group input[type="time"],
   .form-group select,
   .form-group textarea {
     width: 100%;
@@ -457,6 +456,7 @@ export const PANEL_STYLES = `
     border-color: var(--ca-danger);
     box-shadow: 0 0 0 1px var(--ca-danger);
   }
+  .field-error { margin-top: 4px; font-size: 12px; color: var(--ca-danger); }
   .form-row {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -839,9 +839,14 @@ export const PANEL_STYLES = `
   .pl-row { display: grid; grid-template-columns: minmax(90px, 32%) minmax(0, 1fr); align-items: center; gap: 8px; min-height: 20px; font-size: 12px; color: var(--ca-secondary-text); }
   .pl-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pl-ticks { position: relative; height: 14px; font-size: 11px; }
-  .pl-ticks span { position: absolute; transform: translateX(-50%); }
+  .pl-ticks span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
   .pl-ticks span:first-child { transform: none; }
   .pl-ticks span:last-child { transform: translateX(-100%); }
+  /* "12 AM", "6 PM"... are longer: only midnight and noon on a phone */
+  @media (max-width: 600px) {
+    .pl-ampm span:nth-child(even) { display: none; }
+    .tl-grid.tl-ampm { grid-template-columns: 116px minmax(0, 1fr); }
+  }
   .pl-bar { position: relative; height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--ca-secondary-text) 12%, transparent); }
   .pl-seg { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
   .pl-c0 { background: color-mix(in srgb, #1D9E75 70%, transparent); }
@@ -855,6 +860,9 @@ export const PANEL_STYLES = `
   .rule-timeline:empty { display: none; }
   .rule-timeline { margin: 4px 0 10px; }
   .tl-grid { display: grid; grid-template-columns: minmax(90px, 28%) minmax(0, 1fr); grid-auto-rows: auto; align-items: center; column-gap: 8px; row-gap: 5px; font-size: 12px; color: var(--ca-secondary-text); }
+  /* Longer names: "Après le coucher du soleil +30 min (17:31)" */
+  .tl-grid.tl-sun { grid-template-columns: minmax(90px, 40%) minmax(0, 1fr); }
+  .tl-sun .tl-name { white-space: normal; }
   .tl-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tl-result-name { color: var(--primary-text-color); font-weight: 500; }
   .tl-bar { position: relative; height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--ca-secondary-text) 12%, transparent); }
@@ -1478,6 +1486,13 @@ export const PANEL_STYLES = `
 
   /* Sends the saved actions: kept apart from Cancel / Save */
   .rule-editor-actions .rule-execute { margin-right: auto; }
+  .rule-editor-actions .btn:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
+  /* Phone: "Run now" on its own line, the three do not fit */
+  @media (max-width: 600px) {
+    .rule-editor-actions:has(.rule-execute) { flex-wrap: wrap; }
+    .rule-editor-actions:has(.rule-execute) .btn { flex: 1; justify-content: center; }
+    .rule-editor-actions:has(.rule-execute) .rule-execute { flex-basis: 100%; margin: 0; }
+  }
   /* Entity suggestions show while typing: no drop-down arrow */
   .command-field input::-webkit-calendar-picker-indicator { display: none !important; }
   /* Entity field: name and current state of the entity on a line below */

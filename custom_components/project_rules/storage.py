@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
+from homeassistant.helpers.json import json_bytes
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -1167,6 +1168,11 @@ class RulesStorage:
         self._reconcile_import_references(data)
 
         _coerce_settings(data)
+        try:
+            json_bytes(data)
+        except (TypeError, ValueError) as err:
+            # Taken, it would block every save from then on
+            raise ValueError(f"a value cannot be saved: {err}") from err
         return data
 
     @staticmethod

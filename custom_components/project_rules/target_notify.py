@@ -250,7 +250,7 @@ class _Translator:
 
 
 def _number(hass: HomeAssistant, value: float) -> str:
-    text = f"{round(value, 1):g}"
+    text = f"{value:.1f}".removesuffix(".0")
     return text.replace(".", ",") if i18n.language(hass) in ("fr", "de") else text
 
 

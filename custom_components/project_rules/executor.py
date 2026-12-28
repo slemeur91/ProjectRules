@@ -14,7 +14,11 @@ remaining ones are dropped, then the new commands start.
 Check of the state (settings verify_*): some time after the last command,
 the state of the target is compared with what the commands should give
 (verify.py). Nothing moved: the commands were lost, they are sent again
-(at most MAX_RESENDS times). Something else moved: the target was changed
+(at most MAX_RESENDS times). A cover, a valve or slats that moved towards the
+position asked and stopped a few percent from it is accepted, then followed
+from there (verify.near_stop). The target has what the commands sent just before asked
+(another rule took over before their check): the new commands were lost too.
+Something else moved: the target was changed
 outside the rule (by hand or by another automation), and it is left outside
 the rule (settings manual_pause_*, "paused" in the code): the winners are
 only recorded, until the rule takes it back (time, another rule, back to the
@@ -56,7 +60,15 @@ from .const import (
     PAUSED_TARGETS_KEY,
 )
 from .models import RuleMatch
-from .verify import Check, expected_checks, mismatches, transition_time, value_of
+from .verify import (
+    Check,
+    asked_by,
+    expected_checks,
+    mismatches,
+    near_stop,
+    transition_time,
+    value_of,
+)
 
 if TYPE_CHECKING:
     from .coordinator import RulesCoordinator
@@ -71,6 +83,10 @@ RETRY_DELAY = 60
 COMMAND_TIMEOUT = 30
 # Commands found not applied are sent again this many times
 MAX_RESENDS = 2
+# Commands sent earlier and not checked (another rule took over): their effect
+# is still recognized this long after (seconds), for the last few sendings
+EARLIER_MAX_AGE = 600
+MAX_EARLIER = 5
 
 STATUS_RUNNING = "running"
 STATUS_WAITING = "waiting"
@@ -128,6 +144,13 @@ class Job:
     context: Context = field(default_factory=Context)
     # Commands as sent (templates rendered), in order
     sent: list[Command] = field(default_factory=list)
+    # Commands given to Home Assistant, even without answer: they may have
+    # taken effect
+    tried: list[Command] = field(default_factory=list)
+    # Same for the sendings before this one that were not checked: [(when they
+    # were replaced, commands)]. The lists are shared with their jobs: the
+    # command being sent when a job is replaced is added at once
+    earlier: list[tuple[float, list[Command]]] = field(default_factory=list)
     # Every command rendered at the last attempt (None: no template, or one
     # fails): once failed, sent again only when a value changes
     rendered: list[Command] | None = None
@@ -148,6 +171,9 @@ class Watch:
     checks: dict[str, Check]
     before: State | None
     resends: int = 0
+    # As in Job
+    tried: list[Command] = field(default_factory=list)
+    earlier: list[tuple[float, list[Command]]] = field(default_factory=list)
     # False until the check after the delay found the expected state
     verified: bool = False
     cancel_timer: Callable[[], None] | None = None
@@ -186,6 +212,10 @@ class CommandExecutor:
         self._watches: dict[str, Watch] = {}
         self._paused: dict[str, dict[str, Any]] = {}
         self._unconfirmed: dict[str, str] = {}
+        # Unchecked commands of the last sending of each target, for the next one
+        self._earlier: dict[str, list[tuple[float, list[Command]]]] = {}
+        # Checks met by a stop beside the position asked, by key, per target
+        self._stops: dict[str, dict[str, Check]] = {}
         self._state_unsubs: dict[str, Callable[[], None]] = {}
         self._pause_timers: dict[str, Callable[[], None]] = {}
 
@@ -265,6 +295,8 @@ class CommandExecutor:
     def _forget_targets(self, target_ids: set[str]) -> None:
         for target_id in target_ids:
             self._supersede(target_id)
+            self._earlier.pop(target_id, None)
+            self._stops.pop(target_id, None)
             self._winners.pop(target_id, None)
             self._handled.pop(target_id, None)
             self._sent.pop(target_id, None)
@@ -281,6 +313,7 @@ class CommandExecutor:
         for target_id, winner in list(self._winners.items()):
             if winner == rule_id:
                 self._supersede(target_id)
+                self._earlier.pop(target_id, None)
                 self._drop_watch(target_id)
                 self._unconfirmed.pop(target_id, None)
                 self._winners[target_id] = None
@@ -323,6 +356,8 @@ class CommandExecutor:
         """
         for target_id in list(self._jobs):
             self._supersede(target_id)
+        self._earlier.clear()
+        self._stops.clear()
         self._winners.clear()
         self._handled.clear()
         self._sent.clear()
@@ -397,6 +432,7 @@ class CommandExecutor:
                 self._check_values(target_id, rule_id)
             return
         if rule_id is None or baseline:
+            self._remember(target_id)
             self._supersede(target_id)
             self._drop_watch(target_id)
             self._unconfirmed.pop(target_id, None)
@@ -496,8 +532,19 @@ class CommandExecutor:
             job.superseded = True
             job.wake.set()
 
+    def _remember(self, target_id: str) -> None:
+        """Keep the unchecked commands of a sending about to be replaced."""
+        source = self._jobs.get(target_id) or self._watches.get(target_id)
+        if source is None:
+            return  # nothing pending: what was kept before stays
+        if isinstance(source, Watch) and source.verified:
+            self._earlier.pop(target_id, None)
+            return
+        self._earlier[target_id] = [*source.earlier, (_now(), source.tried)][-MAX_EARLIER:]
+
     def _start(self, target_id: str, rule_id: str, resends: int = 0) -> None:
         """Send the commands of a rule to a target."""
+        self._remember(target_id)
         self._supersede(target_id)
         self._drop_watch(target_id)
         self._unconfirmed.pop(target_id, None)
@@ -507,7 +554,9 @@ class CommandExecutor:
             self._set_handled(target_id, rule_id)
             return
         self._set_handled(target_id, None)
-        job = Job(target_id, rule_id, commands, resends=resends)
+        oldest = _now() - EARLIER_MAX_AGE
+        earlier = [entry for entry in self._earlier.pop(target_id, []) if entry[0] >= oldest]
+        job = Job(target_id, rule_id, commands, resends=resends, earlier=earlier)
         self._jobs[target_id] = job
         previous = self._tasks.get(target_id)
         self._tasks[target_id] = task = self._coordinator.async_create_task(
@@ -552,11 +601,11 @@ class CommandExecutor:
         """Commands sent: check the state of the target after the delay."""
         if not self._storage.verify_enabled:
             return
-        checks = expected_checks(job.sent)
+        checks = self._with_stops(job.target_id, expected_checks(job.sent))
         if not checks:
             return
         target_id = job.target_id
-        watch = Watch(job.rule_id, checks, job.before, job.resends)
+        watch = Watch(job.rule_id, checks, job.before, job.resends, job.tried, job.earlier)
         self._watches[target_id] = watch
         self._track(target_id)
         watch.cancel_timer = async_call_later(
@@ -565,6 +614,14 @@ class CommandExecutor:
             self._storage.verify_delay + transition_time(job.sent),
             callback(lambda _now: self._verify(target_id, watch)),
         )
+
+    def _with_stops(self, target_id: str, checks: dict[str, Check]) -> dict[str, Check]:
+        """Checks, with the known stops of the target for the same values."""
+        stops = self._stops.get(target_id, {})
+        return {
+            key: stop if (stop := stops.get(key)) is not None and stop.value == check.value else check
+            for key, check in checks.items()
+        }
 
     @callback
     def _verify(self, target_id: str, watch: Watch) -> None:
@@ -578,13 +635,25 @@ class CommandExecutor:
         state = self._coordinator.hass.states.get(target_id)
         if not _settled(state):
             return  # checked when it comes back or stops (_on_state)
+        before = watch.before if _readable(watch.before) else None
+        # The end of what was sent just before is no manual change
+        earlier = [expected_checks(commands) for _when, commands in watch.earlier]
+        for check in mismatches(watch.checks, state):
+            stop = near_stop(check, state, before)
+            if stop and not any(asked_by(checks, check, state, before) for checks in earlier):
+                watch.checks[check.key] = stop
+                self._stops.setdefault(target_id, {})[check.key] = stop
         wrong = mismatches(watch.checks, state)
         if not wrong:
             watch.verified, watch.resends = True, 0
             return
-        before = watch.before if _readable(watch.before) else None
-        if before is not None and any(
-            value_of(state, check.key) != value_of(before, check.key) for check in wrong
+        changed = [] if before is None else [
+            check for check in wrong
+            if value_of(state, check.key) != value_of(before, check.key)
+        ]
+        if any(
+            not any(asked_by(checks, check, state, before) for checks in earlier)
+            for check in changed
         ):
             self._manual_change(target_id, watch, state, wrong)
         else:
@@ -707,7 +776,7 @@ class CommandExecutor:
             ]
         except ValueError:
             return {}
-        return expected_checks(commands)
+        return self._with_stops(target_id, expected_checks(commands))
 
     def wrong_values(self, target_id: str, rule_id: str | None) -> list[dict[str, Any]]:
         """Values a rule asks now that the target does not have, for the panel."""
@@ -726,7 +795,8 @@ class CommandExecutor:
             return
         checks = self._expected_now(target_id, rule_id)
         state = self._coordinator.hass.states.get(target_id)
-        if checks and _readable(state) and not mismatches(checks, state):
+        # Moving, it may only pass by the expected value
+        if checks and _settled(state) and not mismatches(checks, state):
             self._end_pause(target_id, "match", apply=False)
             # Nothing to send: followed again from here
             self._set_handled(target_id, rule_id)
@@ -814,6 +884,7 @@ class CommandExecutor:
         ):
             return True
         # The next cycle handles the target as a new winner
+        self._remember(job.target_id)
         self._supersede(job.target_id)
         self._winners.pop(job.target_id, None)
         return False
@@ -851,6 +922,7 @@ class CommandExecutor:
             if error is None:
                 if job.before is None:
                     job.before = self._coordinator.hass.states.get(job.target_id)
+                job.tried.append(sent)
                 error = await self._async_call(job, sent)
             if error is None:
                 self._log(job.target_id, job.rule_id, "command_sent", [sent])
@@ -886,6 +958,8 @@ class CommandExecutor:
                 # Edited meanwhile: the old version is never sent
                 job.commands, job.index, job.failures, job.error = commands, 0, 0, None
                 job.sent.clear()
+                job.earlier = [*job.earlier, (_now(), job.tried)][-MAX_EARLIER:]
+                job.tried = []
             if job.index >= len(job.commands):
                 self._supersede(job.target_id)
                 self._set_handled(job.target_id, job.rule_id)

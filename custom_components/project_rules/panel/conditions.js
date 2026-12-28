@@ -1,6 +1,7 @@
 // Project Rules panel -- Rule conditions: groups, cards, parameters, live preview.
 // Mixin of RulesPanel (see project-rules-panel.js).
-import { MAX_CONDITION_GROUPS, CONDITION_PARAMS, CONDITION_MENU } from "./constants.js";
+import { MAX_CONDITION_GROUPS, CONDITION_PARAMS, CONDITION_MENU, SUN_CONDITIONS, sunOffset } from "./constants.js";
+import { clockText, parseClock, shownTime } from "./time.js";
 
 export const ConditionsMixin = (Base) => class extends Base {
   // Operators per condition group and number of groups of a rule.
@@ -141,7 +142,7 @@ export const ConditionsMixin = (Base) => class extends Base {
       case "sun_elevation_below": return "< " + (p.elevation ?? p.value ?? "") + "°";
       case "temperature_above": return "> " + (p.temperature ?? p.value ?? "") + " °C";
       case "temperature_below": return "< " + (p.temperature ?? p.value ?? "") + " °C";
-      case "time_between": return (p.start_time || "") + " – " + (p.end_time || "");
+      case "time_between": return this._clock(shownTime(p, "start_time")) + " – " + this._clock(shownTime(p, "end_time"));
       case "state_is": return (p.entity_id ? this._haEntityName(p.entity_id) : "?") + " = " + (p.state ?? "");
       case "numeric_state": return (p.entity_id ? this._haEntityName(p.entity_id) : "?") + (p.operator === "below" ? " < " : " > ") + (p.value ?? "");
       case "weather_is": {
@@ -161,26 +162,35 @@ export const ConditionsMixin = (Base) => class extends Base {
     return !!(rule && (this._config?.rules || {})[rule.id]);
   }
 
-  // Time ranges of a rule: [{idx, test, label}] (time_between conditions)
+  // "Après le coucher du soleil +30 min (17:31)": with its hour of today
+  _sunCondLabel(c) {
+    const offset = this._condSummary(c);
+    const at = (this._config?.sun_times || {})[SUN_CONDITIONS[c.type].event];
+    const hour = Number.isFinite(at) && sunOffset(c) !== null ? ` (${this._clock(((at + sunOffset(c)) % 1440 + 1440) % 1440)})` : "";
+    return this._t("cond_" + c.type) + (offset ? " " + offset : "") + hour;
+  }
+
+  // Conditions of a rule that follow the time: [{idx, test, label, sun}]
   _ruleTimeRanges(rule) {
     const out = [];
     (rule.conditions || []).forEach((c, idx) => {
-      if (c.type !== "time_between") return;
-      const test = this._timeRangeMinutes(c.params || {});
+      const test = this._condMinutes(rule, c);
       if (!test) return;
-      out.push({ idx, test, label: (c.negate ? this._t("rule_cond_not") + " " : "") + this._condSummary(c) });
+      const sun = c.type in SUN_CONDITIONS;
+      out.push({ idx, test, sun, label: (c.negate ? this._t("rule_cond_not") + " " : "") + (sun ? this._sunCondLabel(c) : this._condSummary(c)) });
     });
     return out;
   }
 
-  // "HH:MM–HH:MM" of segments [{from, to}] (to excluded: the last minute shown)
+  // "08:00–20:00" of segments [{from, to}] (to excluded: the last minute shown)
   _timelineText(segs) {
-    const fmt = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-    return segs.map(s => `${fmt(s.from)}–${fmt(s.to - 1)}`).join(", ");
+    return segs.map(s => `${this._clock(s.from)}–${this._clock(s.to - 1)}`).join(", ");
   }
 
   // Minutes shared by two time ranges, per pair and per condition
-  _ruleTimeOverlaps(ranges) {
+  _ruleTimeOverlaps(all) {
+    // The hours of the sun are not typed: nothing to warn about
+    const ranges = all.filter(r => !r.sun);
     const pairs = [];
     const byIdx = {};
     for (let i = 0; i < ranges.length; i++) {
@@ -211,16 +221,17 @@ export const ConditionsMixin = (Base) => class extends Base {
     const sure = result.filter(s => s.value === true), maybe = result.filter(s => s.value === "maybe");
     const now = this._nowMinute();
     const bands = shared.map(s => `<span class="tl-band" style="left:${pct(s.from)};width:${pct(s.to - s.from)}"></span>`).join("");
-    let html = `<div class="tl-grid">
-      <span></span><div class="pl-ticks">${[0, 6, 12, 18, 24].map(h => `<span style="left:${pct(h * 60)}">${h}h</span>`).join("")}</div>`;
+    const sun = ranges.some(r => r.sun);
+    let html = `<div class="tl-grid${this._amPm ? " tl-ampm" : ""}${sun ? " tl-sun" : ""}">
+      <span></span>${this._renderHourTicks()}`;
     for (const r of ranges) {
-      const segs = this._planningSegments(Array.from({ length: 1440 }, (_, m) => r.test(m)));
+      const segs = this._planningSegments(Array.from({ length: 1440 }, (_, m) => !!r.test(m)));
       const negated = !!rule.conditions[r.idx].negate;
       html += `<span class="tl-name" title="${this._esc(r.label)}">${this._esc(r.label)}</span>
         <div class="tl-bar">${bands}${bar(segs, negated ? "tl-out" : "tl-in")}</div>`;
     }
     html += `<span class="tl-name tl-result-name">${this._esc(this._t("rule_timeline_rule"))}</span>
-      <div class="tl-bar tl-result">${bar(sure, "tl-on")}${bar(maybe, "tl-on tl-maybe")}<span class="pl-now" style="left:${pct(now)}"></span></div>
+      <div class="tl-bar tl-result">${bar(sure, "tl-on")}${bar(maybe, "tl-on tl-maybe")}<span class="pl-now" style="left:${pct(now)}" title="${this._esc(this._nowLabel(now))}"></span></div>
     </div>`;
     const lines = [sure.length ? this._t("rule_timeline_active").replace("{ranges}", this._timelineText(sure)) : (maybe.length ? "" : this._t("rule_timeline_never"))];
     if (maybe.length) lines.push(this._t("rule_timeline_maybe").replace("{ranges}", this._timelineText(maybe)));
@@ -228,7 +239,7 @@ export const ConditionsMixin = (Base) => class extends Base {
     for (const p of pairs) {
       html += `<div class="tl-warn">${this._esc(this._t("rule_timeline_overlap").replace("{a}", p.a.label).replace("{b}", p.b.label).replace("{ranges}", this._timelineText(p.segs)))}</div>`;
     }
-    return html + `<div class="tl-legend">${this._esc(this._t("rule_timeline_legend"))}</div>`;
+    return html + `<div class="tl-legend">${this._esc(this._t("rule_timeline_legend") + (sun ? " " + this._t("rule_timeline_sun") : ""))}</div>`;
   }
 
   // Overlap of a condition card: badge text, "" when none
@@ -325,7 +336,7 @@ export const ConditionsMixin = (Base) => class extends Base {
           }
           html += '</div>';
         } else if (p.type === "time") {
-          html += `<input type="time" value="${this._esc(String(val))}" data-action="cond-param" data-rule="${this._esc(rule.id)}" data-idx="${idx}" data-key="${p.key}">`;
+          html += `<input type="text" data-time autocomplete="off" spellcheck="false" value="${this._esc(this._clock(shownTime(cond.params, p.key)))}" data-action="cond-param" data-rule="${this._esc(rule.id)}" data-idx="${idx}" data-key="${p.key}">`;
         } else if (p.type === "dayselect") {
           const ALL_DAYS = ["mon","tue","wed","thu","fri","sat","sun"];
           const selected = Array.isArray(val) ? val : p.default;
@@ -526,6 +537,8 @@ export const ConditionsMixin = (Base) => class extends Base {
         const stateObj = this._hass?.states ? this._hass.states[v.entity_id] : null;
         return this._haStateLabel(stateObj, v.attribute, v.value);
       }
+      case "time":
+      case "sun_time": return this._clock(v);
       default: return String(v);
     }
   }
@@ -660,7 +673,8 @@ export const ConditionsMixin = (Base) => class extends Base {
       (i) => (i === idxInt ? null : i > idxInt ? i - 1 : i));
   }
 
-  _updateConditionParam(el) {
+  // committed: the field was left (or Enter), not just typed in
+  _updateConditionParam(el, committed = false) {
     const ruleId = el.dataset.rule;
     const idx = parseInt(el.dataset.idx, 10);
     const key = el.dataset.key;
@@ -676,10 +690,22 @@ export const ConditionsMixin = (Base) => class extends Base {
         }
         this._setInputInvalid(el, null);
         val = n;
+      } else if (el.hasAttribute("data-time")) {
+        // Both formats can be typed; stored as "HH:MM". A half-typed time
+        // keeps the previous value, and is only marked once the field is left.
+        const min = parseClock(val);
+        if (min === null) {
+          if (committed) this._setInputInvalid(el, this._t("input_invalid_time"));
+          return;
+        }
+        this._setInputInvalid(el, null);
+        if (committed) el.value = this._clock(min);
+        val = clockText(min, false);
       }
       if (!rule.conditions[idx].params) rule.conditions[idx].params = {};
       rule.conditions[idx].params[key] = val;
-      if (rule.conditions[idx].type === "time_between") this._refreshRuleTimeline(ruleId);
+      const type = rule.conditions[idx].type;
+      if (type === "time_between" || type in SUN_CONDITIONS) this._refreshRuleTimeline(ruleId);
     }
   }
 

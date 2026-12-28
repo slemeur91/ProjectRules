@@ -239,6 +239,8 @@ STABLE_CONDITION_TYPES: frozenset[ConditionType] = frozenset({
     ConditionType.WEATHER_IS,
 })
 MAX_FOR_MINUTES = 1440
+# Far above what the list gives (10 per rule)
+MAX_PRIORITY = 1_000_000
 
 
 @dataclass(slots=True)
@@ -456,7 +458,7 @@ class Rule:
             name=data["name"],
             project_id=_required_id(data, "project_id"),
             enabled=enabled,
-            priority=_to_int(data.get("priority"), 10),
+            priority=_to_int(data.get("priority"), 10, lo=-MAX_PRIORITY, hi=MAX_PRIORITY),
             condition_operator=operator,
             conditions=conditions,
             scenario_ids=scenario_ids,

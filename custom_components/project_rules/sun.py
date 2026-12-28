@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -42,10 +43,13 @@ def get_sun_position(hass: HomeAssistant) -> tuple[float, float] | None:
         elevation_val = sun_state.attributes.get("elevation")
         if azimuth_val is None or elevation_val is None:
             return None
-        return (float(azimuth_val), float(elevation_val))
+        azimuth, elevation = float(azimuth_val), float(elevation_val)
     except (ValueError, TypeError) as err:
         _LOGGER.error("Error reading sun position: %s", err)
         return None
+    if not (math.isfinite(azimuth) and math.isfinite(elevation)):
+        return None
+    return azimuth, elevation
 
 
 def get_sun_event_time(
@@ -58,6 +62,31 @@ def get_sun_event_time(
     if event_dt is None:
         return None
     return event_dt.timestamp()
+
+
+def get_sun_times(hass: HomeAssistant) -> dict[str, int | None]:
+    """Sun events for the panel, in minutes since today's midnight (local clock).
+
+    "..._before": yesterday's evening (negative), whose night ends today.
+    None: the event does not happen (polar day or night).
+    """
+    today = dt_util.now().date()
+
+    def _minutes(event: str, day_offset: int = 0) -> int | None:
+        moment = get_sun_event_time(hass, event, day_offset)
+        if moment is None:
+            return None
+        local = dt_util.as_local(dt_util.utc_from_timestamp(moment))
+        return (local.date() - today).days * 1440 + local.hour * 60 + local.minute
+
+    return {
+        "dawn": _minutes(SUN_EVENT_DAWN),
+        "sunrise": _minutes(SUN_EVENT_SUNRISE),
+        "sunset": _minutes(SUN_EVENT_SUNSET),
+        "dusk": _minutes(SUN_EVENT_DUSK),
+        "sunset_before": _minutes(SUN_EVENT_SUNSET, -1),
+        "dusk_before": _minutes(SUN_EVENT_DUSK, -1),
+    }
 
 
 def get_sunrise_time(hass: HomeAssistant) -> float | None:
